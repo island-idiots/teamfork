@@ -110,12 +110,25 @@ export function repositoryExplorer(propsArg = {}) {
         }),
     );
 
+    // refresh the tree when the viewed repository's record changes (e.g. a
+    // GitHub mirror sync just landed new commits) - content changes don't
+    // otherwise have any signal since they aren't BugStage records
+    function onRepositoriesRealtime(e) {
+        if (e.detail?.action != "delete" && e.detail?.record?.id == props.repository?.id) {
+            loadTree();
+        }
+    }
+
     return t.div(
         { className: "explorer-wrapper" },
         t.div(
             {
                 className: "explorer",
+                onmount: () => {
+                    document.addEventListener("realtime:repositories", onRepositoriesRealtime);
+                },
                 onunmount: () => {
+                    document.removeEventListener("realtime:repositories", onRepositoriesRealtime);
                     app.pb.cancelRequest(explorerTreeRequestKey);
                     watchers.forEach((w) => w.unwatch());
                 },
