@@ -274,6 +274,10 @@ function githubImportModal(project, modalSettings) {
 
                 return t.div(
                     { className: "fields-list github-available-repositories" },
+                    t.style(
+                        null,
+                        `.github-available-repositories .field.full-width { padding: 5px var(--inputPadding); }`,
+                    ),
                     () => {
                         return data.available.map((repo) => {
                             const imported = data.existingFullNames.has(repo.full_name);
