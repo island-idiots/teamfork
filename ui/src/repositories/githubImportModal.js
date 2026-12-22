@@ -272,55 +272,57 @@ function githubImportModal(project, modalSettings) {
                     );
                 }
 
-                return t.div(
-                    { className: "fields-list github-available-repositories" },
+                return [
                     t.style(
                         null,
                         `.github-available-repositories .field.full-width { padding: 5px var(--inputPadding); }`,
                     ),
-                    () => {
-                        return data.available.map((repo) => {
-                            const imported = data.existingFullNames.has(repo.full_name);
-                            const isImporting = data.importingFullName == repo.full_name;
+                    t.div(
+                        { className: "fields-list github-available-repositories" },
+                        () => {
+                            return data.available.map((repo) => {
+                                const imported = data.existingFullNames.has(repo.full_name);
+                                const isImporting = data.importingFullName == repo.full_name;
 
-                            return t.div(
-                                { className: "fields" },
-                                t.div(
-                                    { className: "field full-width" },
+                                return t.div(
+                                    { className: "fields" },
                                     t.div(
-                                        { className: "inline-flex gap-5" },
-                                        t.span({ className: "txt-lg" }, repo.full_name),
-                                        () => {
-                                            if (repo.private) {
-                                                return t.i({
-                                                    ariaHidden: true,
-                                                    className: "ri-git-repository-private-line txt-sm",
-                                                    ariaLabel: app.attrs.tooltip("Private repository", "right"),
-                                                });
-                                            }
-                                        },
+                                        { className: "field full-width" },
+                                        t.div(
+                                            { className: "inline-flex gap-5" },
+                                            t.span({ className: "txt-lg" }, repo.full_name),
+                                            () => {
+                                                if (repo.private) {
+                                                    return t.i({
+                                                        ariaHidden: true,
+                                                        className: "ri-git-repository-private-line txt-sm",
+                                                        ariaLabel: app.attrs.tooltip("Private repository", "right"),
+                                                    });
+                                                }
+                                            },
+                                        ),
+                                        t.div(
+                                            { className: "txt-sm txt-hint" },
+                                            `default branch: ${repo.default_branch}`,
+                                        ),
                                     ),
                                     t.div(
-                                        { className: "txt-sm txt-hint" },
-                                        `default branch: ${repo.default_branch}`,
+                                        { className: "field addon" },
+                                        t.button(
+                                            {
+                                                type: "button",
+                                                className: () => `btn sm secondary ${isImporting ? "loading" : ""}`,
+                                                disabled: () => imported || isImporting || !!data.importingFullName,
+                                                onclick: () => importRepo(repo),
+                                            },
+                                            t.span({ className: "txt" }, () => imported ? "Imported" : "Import"),
+                                        ),
                                     ),
-                                ),
-                                t.div(
-                                    { className: "field addon" },
-                                    t.button(
-                                        {
-                                            type: "button",
-                                            className: () => `btn sm secondary ${isImporting ? "loading" : ""}`,
-                                            disabled: () => imported || isImporting || !!data.importingFullName,
-                                            onclick: () => importRepo(repo),
-                                        },
-                                        t.span({ className: "txt" }, () => imported ? "Imported" : "Import"),
-                                    ),
-                                ),
-                            );
-                        });
-                    },
-                );
+                                );
+                            });
+                        },
+                    ),
+                ];
             },
         ),
         t.footer(
