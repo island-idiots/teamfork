@@ -20,3 +20,7 @@ LICENSE.html
 SECURITY.html
 CHANGELOG.html
 Dockerfile
+
+# local secrets (GitHub App credentials, etc.) - never commit these
+.env
+.env.*

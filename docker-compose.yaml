@@ -7,3 +7,7 @@ services:
       - "8022:8022"
     volumes:
       - ./bs_data:/data
+    environment:
+      - BUGSTAGE_GITHUB_APP_ID
+      - BUGSTAGE_GITHUB_APP_PRIVATE_KEY
+      - BUGSTAGE_GITHUB_INSTALLATION_ID
