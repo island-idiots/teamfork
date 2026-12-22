@@ -355,6 +355,21 @@ func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdStrin
 
 	// clean quotes from the repository path
 	repoPath := strings.Trim(parts[1], "'\"")
+
+	// imported GitHub mirrors are permanent, read-only copies - a local push
+	// would silently get overwritten by the next content-sync fetch, so
+	// reject it outright instead of accepting and losing it later
+	if gitCmd == transport.ReceivePackService {
+		repo, err := findRepositoryByPath(app, repoPath)
+		if err != nil {
+			return fmt.Errorf("unable to find repository %q: %w", repoPath, err)
+		}
+
+		if repo.GetBool("readOnlyMirror") {
+			return fmt.Errorf("repository %q is a read-only GitHub mirror and cannot accept pushes", repoPath)
+		}
+	}
+
 	u := &url.URL{
 		Scheme: "file",
 		Path:   path.Clean(repoPath),
@@ -385,20 +400,9 @@ type repoLoader struct {
 }
 
 func (l *repoLoader) Load(u *url.URL) (storage.Storer, error) {
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 2 {
-		return nil, errors.New("invalid repo path format")
-	}
-
-	projectName := parts[0]
-	repoName := strings.TrimSuffix(parts[1], ".git")
-
-	repo, err := l.app.FindFirstRecordByFilter("repositories", "project.name={:project} && name={:name}", dbx.Params{
-		"project": projectName,
-		"name":    repoName,
-	})
+	repo, err := findRepositoryByPath(l.app, u.Path)
 	if err != nil {
-		return nil, fmt.Errorf("unable to find repository %s/%s: %w", projectName, repoName, err)
+		return nil, fmt.Errorf("unable to find repository %q: %w", u.Path, err)
 	}
 
 	baseDir := RepositoriesDir(l.app)
@@ -409,6 +413,24 @@ func (l *repoLoader) Load(u *url.URL) (storage.Storer, error) {
 	})
 
 	return fsLoader.Load(&url.URL{Scheme: "file", Path: repo.Id})
+}
+
+// findRepositoryByPath resolves a "{projectName}/{repoName}[.git]" path (as
+// used by both the git transports and the git command line) to its
+// repositories record.
+func findRepositoryByPath(app core.App, rawPath string) (*core.Record, error) {
+	parts := strings.Split(strings.Trim(rawPath, "/"), "/")
+	if len(parts) < 2 {
+		return nil, errors.New("invalid repo path format")
+	}
+
+	projectName := parts[0]
+	repoName := strings.TrimSuffix(parts[1], ".git")
+
+	return app.FindFirstRecordByFilter("repositories", "project.name={:project} && name={:name}", dbx.Params{
+		"project": projectName,
+		"name":    repoName,
+	})
 }
 
 type readWriteNopCloser struct {

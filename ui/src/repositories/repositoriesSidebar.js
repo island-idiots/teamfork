@@ -136,15 +136,29 @@ export function repositoriesSidebar(propsArg = {}) {
                 return;
             }
 
-            return t.button(
-                {
-                    type: "button",
-                    className: "btn sm secondary outline block",
-                    onclick: () => {
-                        app.modals.openRepositoriesManage(app.store.activeProject);
+            return t.div(
+                { className: "flex-column gap-5" },
+                t.button(
+                    {
+                        type: "button",
+                        className: "btn sm secondary outline block",
+                        onclick: () => {
+                            app.modals.openRepositoriesManage(app.store.activeProject);
+                        },
                     },
-                },
-                t.span({ className: "txt" }, "Manage repositories"),
+                    t.span({ className: "txt" }, "Manage repositories"),
+                ),
+                t.button(
+                    {
+                        type: "button",
+                        className: "btn sm secondary outline block",
+                        onclick: () => {
+                            app.modals.openGithubImport(app.store.activeProject);
+                        },
+                    },
+                    t.i({ className: "ri-github-fill", ariaHidden: true }),
+                    t.span({ className: "txt" }, "Import from GitHub"),
+                ),
             );
         },
     );

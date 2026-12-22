@@ -289,6 +289,73 @@ function repositoriesManageModal(project, modalSettings) {
                                     }),
                                     t.label({ htmlFor: `${formId}.${repositoryIndex}.private` }, "Public"),
                                 ),
+                                () => {
+                                    if (!repository.githubFullName) {
+                                        return;
+                                    }
+
+                                    const statusColor = {
+                                        synced: "success",
+                                        syncing: "info",
+                                        importing: "info",
+                                        failed: "danger",
+                                        access_revoked: "warning",
+                                    }[repository.importStatus] || "";
+
+                                    return t.div(
+                                        { className: "field addon github-import-status" },
+                                        t.span(
+                                            {
+                                                className: () => `label sm ${statusColor}`,
+                                                ariaLabel: app.attrs.tooltip(
+                                                    () => repository.lastSyncError || repository.githubFullName,
+                                                ),
+                                            },
+                                            t.i({ className: "ri-github-fill", ariaHidden: true }),
+                                            t.span({ className: "txt" }, () => repository.importStatus || "github"),
+                                        ),
+                                        t.button(
+                                            {
+                                                type: "button",
+                                                className: () => `btn sm circle secondary transparent ${repository._syncing ? "loading" : ""}`,
+                                                ariaLabel: app.attrs.tooltip("Sync now"),
+                                                disabled: () => repository._syncing || repository._toDelete,
+                                                onclick: async () => {
+                                                    repository._syncing = true;
+                                                    try {
+                                                        const updated = await app.pb.send(
+                                                            `/api/github/repositories/${repository.id}/sync`,
+                                                            { method: "POST" },
+                                                        );
+                                                        Object.assign(repository, updated);
+
+                                                        // keep the "original" snapshot in sync too, otherwise
+                                                        // the modal would think there are unsaved changes
+                                                        // just from clicking "Sync now"
+                                                        const orig = data.originalRepositories.find((r) => r.id == repository.id);
+                                                        if (orig) {
+                                                            Object.assign(orig, updated);
+                                                        }
+
+                                                        app.toasts.success(`Synced "${repository.name}".`, { key: formId });
+                                                    } catch (err) {
+                                                        if (!err?.isAbort) {
+                                                            app.checkApiError(err, false);
+                                                            app.toasts.error(err.message, { key: formId });
+                                                        }
+                                                    } finally {
+                                                        // delete rather than set to false - a lingering
+                                                        // "_syncing: false" key would still make this repo's
+                                                        // JSON differ from its originalRepositories snapshot
+                                                        // and spuriously mark the form as dirty
+                                                        delete repository._syncing;
+                                                    }
+                                                },
+                                            },
+                                            t.i({ className: "ri-refresh-line", ariaHidden: true }),
+                                        ),
+                                    );
+                                },
                                 t.div(
                                     { className: "field addon" },
                                     () => {

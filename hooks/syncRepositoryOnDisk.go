@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/routine"
 	"github.com/ganigeorgiev/go-git/v6"
 	"github.com/ganigeorgiev/go-git/v6/plumbing"
 )
@@ -23,11 +24,33 @@ func SyncRepositoryOnDisk(app core.App) {
 	app.OnRecordAfterCreateSuccess("repositories").BindFunc(func(e *core.RecordEvent) error {
 		path := filepath.Join(RepositoriesDir(e.App), e.Record.Id)
 
-		repo, err := git.PlainInit(path, false, git.WithDefaultBranch(plumbing.Main))
-		if err != nil {
-			return err
+		fullName := e.Record.GetString("githubFullName")
+		if fullName == "" {
+			repo, err := git.PlainInit(path, false, git.WithDefaultBranch(plumbing.Main))
+			if err != nil {
+				return err
+			}
+			_ = repo.Close()
+
+			return e.Next()
 		}
-		_ = repo.Close()
+
+		// imported repo: clone from GitHub asynchronously so a slow/large
+		// upstream clone doesn't block the create request - importStatus
+		// tracks progress and is updated once the clone finishes.
+		repoId := e.Record.Id
+		defaultBranch := e.Record.GetString("githubDefaultBranch")
+
+		routine.FireAndForget(func() {
+			if err := cloneGithubImport(e.App, repoId, fullName, defaultBranch, path); err != nil {
+				e.App.Logger().Error(
+					"Failed to clone imported GitHub repository",
+					"repository", repoId,
+					"fullName", fullName,
+					"error", err,
+				)
+			}
+		})
 
 		return e.Next()
 	})

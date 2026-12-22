@@ -138,6 +138,41 @@
             {{ end }}
         {{ end }}
 
+        {{ range $index, $notification := (index .Notifications "githubSyncNotifications") }}
+            {{ $repository := $notification.ExpandedOne "repository" }}
+            {{ $project := $repository.ExpandedOne "project" }}
+            {{ $repositoryURL := (printf `%s/%s/%s` $appURL ($project.Get "name") ($repository.Get "name")) }}
+
+            {{ if (ge $shown $.MaxShow) }}
+                {{ break }}
+            {{ else }}
+                {{ $shown = (add $shown 1) }}
+                <div class="accordion">
+                    <input type="checkbox" class="accordion-checkbox" id="gsn-{{ $notification.Id }}" {{ if eq $total 1 }}checked{{ end }}>
+                    <div class="accordion-header">
+                        <table>
+                            <tr>
+                                <td class="summary">
+                                    <a href="{{ $repositoryURL }}" target="_blank" rel="noopener noreferrer">
+                                        GitHub mirroring is failing for
+                                        <strong>{{ $project.Get "name" }}/{{ $repository.Get "name" }}</strong>
+                                    </a>
+                                </td>
+                                <td class="ctrls">
+                                    <label for="gsn-{{ $notification.Id }}" class="ctrl toggle toggle-show">Show &darr;</label>
+                                    <label for="gsn-{{ $notification.Id }}" class="ctrl toggle toggle-hide">Hide &uarr;</label>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="accordion-content">
+                        <pre><code>{{ $notification.Get "message" }}</code></pre>
+                        <p><em>For sync status and details please visit the <a href="{{ $repositoryURL }}" target="_blank" rel="noopener noreferrer">repository page</a>.</em></p>
+                    </div>
+                </div>
+            {{ end }}
+        {{ end }}
+
         {{ $remaining:=(sub $total .MaxShow) }}
         {{ if gt $remaining 0 }}
             <p><em>{{ $remaining }} more notification{{ if ne $remaining 1 }}s{{ end }}...</em></p>

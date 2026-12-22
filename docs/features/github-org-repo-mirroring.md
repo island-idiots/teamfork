@@ -1,331 +1,424 @@
-# Spec: Mirroring GitHub Org Repos into a BugStage Project via GitHub Apps
+# Spec: Mirroring a GitHub Org's Repos into BugStage Projects via a GitHub App
 
-Status: Draft
+Status: Implemented (backend; UI not yet built)
 Date: 2026-12-22
 
 ## 1. Summary
 
-Let a maintainer attach a GitHub App to a BugStage project, install that App
-on a GitHub organization, and pick repositories from that org to mirror into
-the project as BugStage `repositories`. This is one-way, pull-only mirroring
+A BugStage instance connects to a single GitHub org via a single GitHub App,
+configured entirely through instance environment variables — no database
+record represents the connection at all. That one org is the instance's
+single source of mirrorable repos — any project can pick repos from it and
+import them in as BugStage `repositories`, grouping that org's repos across
+whichever projects make sense. This is one-way, pull-only mirroring
 (GitHub → BugStage). There is no outbound sync — BugStage never pushes to
-GitHub, and does not need to be reachable from the public internet to operate.
+GitHub, and does not need to be reachable from the public internet to
+operate.
 
 ## 2. Goals
 
-- A BugStage project can register its own GitHub App — credentials are
-  per-project, not global instance config.
+- One GitHub App + one org installation per BugStage instance, configured
+  entirely via env vars — not a per-project resource, and not a database
+  record at all.
+- **Any** project can import repos from that org — multiple projects can
+  group different repos (or even the same repo, independently) from the
+  same org.
 - Setup requires no inbound HTTP surface from BugStage: no webhook endpoint,
   no OAuth-style redirect/callback endpoint. Every interaction with GitHub is
   an outbound call BugStage initiates. This lets BugStage run on a fully
   local/private instance with no public ingress.
-- A maintainer can pick specific repos from an installed org to import; each
-  becomes a `repositories` record whose contents are kept up to date by
+- A maintainer can pick specific repos from the org to import into any
+  project; each becomes a `repositories` record kept up to date by
   periodically fetching from GitHub (cron-polled, not webhook-driven).
-- Maintainers can see import/sync status (pending / syncing / synced /
-  failed / access revoked), the upstream GitHub URL, and last-synced commit
-  from the BugStage UI, and can trigger an on-demand re-check instead of
-  waiting for the next cron tick.
+- Maintainers can see import/sync status (importing / syncing / synced /
+  failed / access revoked), the upstream GitHub URL, and last-synced commit,
+  and can trigger an on-demand re-check instead of waiting for the next cron
+  tick.
+- Repeated sync failures for a given repo alert maintainers instead of
+  failing silently forever.
 
 ## 3. Non-goals (out of scope for this spec)
 
 - Outbound mirroring (BugStage → GitHub/GitLab) — a separate concern, not
   addressed here.
+- More than one GitHub org per instance. If a second org is ever needed,
+  that's a deliberate future extension, not something this design leaves a
+  half-built door open for.
 - Any GitHub webhook integration. No `push`, `installation`, or
   `installation_repositories` event handling. All change detection is via
   polling.
 - Any GitHub OAuth / App-install HTTP callback hosted by BugStage. Installing
   the App and obtaining the installation id happens entirely on github.com;
-  the maintainer transcribes the installation id into BugStage by hand.
+  an operator copies the installation id into the instance's env config by
+  hand.
 - Two-way sync (issues/PRs on GitHub are not reflected into BugStage
   discussions).
-- Mirroring branches other than the repo's default branch, tags, or
-  releases.
-- Importing an existing GitHub repo's history in a way that preserves write
-  access from BugStage back to GitHub — imported repos are treated as
-  read-only mirrors of an upstream source (see §7.5).
-- GitLab support (this spec is GitHub-App-specific; a prior draft covering
-  both providers for outbound mirroring has been superseded and removed).
+- Mirroring tags or releases (every branch is mirrored, see §7.2/§7.3, but
+  tags/releases are out of scope for this spec).
+- Making an imported repo writable from BugStage — imports are permanent
+  read-only mirrors of an upstream source (see §7.4).
+- GitLab support.
 
 ## 4. Terminology
 
-- **GitHub App**: a project-owned GitHub App registration (App ID + private
-  key), created manually on github.com and attached to exactly one BugStage
-  project.
-- **Installation**: the result of installing a project's GitHub App onto a
-  GitHub org, granting it access to a chosen set of repos in that org.
-  Identified by GitHub's numeric `installation_id`.
-- **Import**: a `repositories` record created from one repo accessible to an
-  installation, kept in sync by polling.
+- **The GitHub App**: a single, instance-wide GitHub App registration (App
+  ID + private key), created manually on github.com and configured into
+  BugStage via environment variables.
+- **The installation**: the result of installing the App onto the instance's
+  one GitHub org, identified by GitHub's numeric `installation_id`, also
+  configured via an env var. There is no database representation of "the
+  installation" at all — see §6.1/§6.2.
+- **Import**: a `repositories` record, belonging to one project, created
+  from one repo accessible to the installation, kept in sync by polling.
 
-## 5. Why per-project Apps, and why no webhooks/callbacks
+## 5. Why pure env-var config, and why no webhooks/callbacks
 
-- **Per-project App, not instance-global config.** A single shared App
-  across all BugStage projects would mean one GitHub rate-limit budget and
-  one blast radius shared by every project. Scoping the App (and its
-  private key) to the project that owns it keeps isolation consistent with
-  how every other integration-ish concern in this codebase is already
-  project-scoped (`categories`, `labels`, `repositories` all key off
-  `project`).
+- **One instance-wide App + org, not per-project, not a database record.**
+  BugStage's existing permission model already treats "maintainer" as an
+  instance-wide role (see `migrations/1797883116_maintainer_bool_field.go`
+  — any maintainer can manage any project's
+  `repositories`/`categories`/`labels`), not a per-project one. The GitHub
+  connection follows the same shape: one App, one org, shared by every
+  project. Keeping it entirely in env vars — alongside the App
+  ID/private key, which already had to live there since there's no safe
+  place in the database for a private key — means there is exactly one way
+  this instance talks to GitHub, configured once at deploy time, with
+  nothing to create, delete, or get into an inconsistent state via the API.
+  An earlier draft modeled the installation as a database singleton row;
+  that added a create/delete/guard-hook surface for information that's
+  genuinely static configuration, not applicaton data.
 - **No webhooks.** Accepting a webhook means exposing an inbound HTTP
   endpoint on the BugStage instance and verifying a signature on every
   delivery. The instance running this feature may not be reachable from the
   internet at all. Polling trades sync latency for zero inbound surface.
-- **No install/OAuth callback.** Same reasoning — even though a callback
-  redirect is browser-mediated rather than server-to-server, it still
-  requires BugStage to host a reachable endpoint. Instead, the maintainer
-  performs the GitHub-side steps (create App, install App, note the
-  installation id) entirely on github.com and pastes the one piece of
-  resulting state — the installation id — into BugStage by hand. BugStage
-  then validates it asynchronously via its own outbound call.
+- **No install/OAuth callback.** Same reasoning — even a browser-mediated
+  redirect still requires BugStage to host a reachable endpoint. Instead, an
+  operator performs the GitHub-side steps (install the App on the org, note
+  the installation id) entirely on github.com and puts the resulting id into
+  the instance's env config directly.
 
 ## 6. Data model
 
-### 6.1 New collection: `githubApps`
+### 6.1 Instance config (env vars — this is the entire "data model" for the connection itself)
 
-Scoped to `project`, following the existing per-project collection pattern
-(write-gated to maintainers, same as `repositories`/`categories`/`labels`).
+| var | notes |
+|---|---|
+| `BUGSTAGE_GITHUB_APP_ID` | the App's numeric ID |
+| `BUGSTAGE_GITHUB_APP_PRIVATE_KEY` | PEM-encoded private key content, generated on the App's GitHub settings page |
+| `BUGSTAGE_GITHUB_INSTALLATION_ID` | the numeric installation id from installing the App on the org (visible in the URL on the org's "Installed GitHub Apps" settings page) |
 
-| field | type | notes |
-|---|---|---|
-| `id` | text (system) | same 15-char pattern as other collections |
-| `project` | relation → `projects` | `cascadeDelete: true`, required |
-| `name` | text | maintainer-facing label, e.g. "Acme Org Mirror" |
-| `appId` | text | GitHub App ID, as shown on the App's settings page |
-| `appSlug` | text | optional, used only for display / linking to the App's GitHub page |
-| `privateKey` | text, **secret/hidden**, encrypted at rest | PEM-encoded App private key, pasted in by the maintainer |
-| `status` | select (`draft`, `configured`, `error`) | `configured` only after BugStage verifies the key against GitHub (see §7.2) |
-| `lastVerifiedAt` | date | last time `GET /app` succeeded with this key |
-| `lastError` | text | surfaced in the UI |
-| `createdBy` | relation → `users` | which maintainer registered it |
-| `created` / `updated` | autodate | |
+Read the same way other instance config already is in this codebase (plain
+`os.Getenv`, see `hooks/githubApp.go`, pattern matching
+`hooks/gitOverHTTP.go:31,36`). Nothing GitHub-related is stored in the
+database. `githubMirroringConfigured()` is true only once all three are set;
+until then the feature's startup check, cron jobs, and API routes all no-op
+or return a clear "not configured" error rather than doing anything partial.
 
-No `webhookSecret` field — webhooks are out of scope (§3), and the App must
-be created on GitHub with its webhook toggled inactive (§7.1).
+### 6.2 Runtime status — in-memory cache, not persisted
 
-### 6.2 New collection: `githubInstallations`
+Whether the org connection is currently working (`connected`/`error`),
+its account login, and the last error/reconciliation time are **not**
+stored in the database either — there's nothing to create or delete, so
+there's nothing to keep consistent across restarts. Instead
+`hooks/githubMirror.go` keeps a small mutex-guarded in-memory struct
+(`githubInstallationStatus`), refreshed by:
 
-| field | type | notes |
-|---|---|---|
-| `id` | text (system) | |
-| `githubApp` | relation → `githubApps` | `cascadeDelete: true`, required |
-| `installationId` | text | pasted in by the maintainer; the only GitHub-side identifier BugStage needs to start |
-| `accountLogin` | text | org login, populated by BugStage after verification, not entered by hand |
-| `status` | select (`pending`, `connected`, `error`, `access_revoked`) | `pending` until the reconciliation cron (or a manual "Validate now") confirms it |
-| `installationToken` | text, **secret/hidden**, encrypted at rest | cached short-lived token, reused until near expiry |
-| `tokenExpiresAt` | date | installation tokens are ~1hr-lived; refresh when within a few minutes of expiry |
-| `lastReconciledAt` | date | last time the repo list / validity was checked |
-| `lastError` | text | |
-| `created` / `updated` | autodate | |
+- once, automatically, at server startup (`app.OnServe()`) if
+  `githubMirroringConfigured()`, so the status isn't blank until the first
+  cron tick;
+- the hourly reconciliation cron (§7.3);
+- the on-demand `POST /api/github/installation/validate` endpoint (§7.3).
 
-Index: unique on (`githubApp`, `installationId`).
+`GET /api/github/installation` reads the current cached value (or
+`{"status": "unconfigured"}` if the env vars aren't set). A restart simply
+means the cache is empty until the next startup reconciliation run — no
+migration, no stale row to clean up.
 
 ### 6.3 New fields on `repositories`
 
 | field | type | notes |
 |---|---|---|
-| `githubInstallation` | relation → `githubInstallations` | optional; set only for imported repos |
-| `githubFullName` | text | `{org}/{repo}` as it exists on GitHub |
-| `githubDefaultBranch` | text | branch BugStage fetches and mirrors |
+| `githubFullName` | text | `{org}/{repo}` as it exists on GitHub; non-empty is what marks a repo as a GitHub import |
+| `githubDefaultBranch` | text | the branch BugStage's HEAD points at; every branch is mirrored regardless (see §7.3), this just marks which one is "the" default for display/HEAD purposes |
 | `importStatus` | select (`importing`, `synced`, `syncing`, `failed`, `access_revoked`) | empty/unset for non-imported repos |
 | `lastSyncedSha` | text | SHA last successfully fetched from GitHub's default branch |
 | `lastSyncedAt` | date | |
 | `lastSyncError` | text | |
-| `readOnlyMirror` | bool | true for all imported repos; enforced at the git-transport layer (§7.5) |
+| `consecutiveSyncFailures` | number | incremented on each failed content-sync attempt, reset to 0 on success; drives the alerting in §7.3 |
+| `readOnlyMirror` | bool | true for all imported repos; enforced at the git-transport layer (§7.4), permanent for the lifetime of the import |
 
-`githubInstallation`/import fields are maintainer-writable only, same rule
-as the rest of `repositories`' `updateRule`. The existing unique index on
-(`project`, `name`) already prevents two repos of the same name in one
-project, so a GitHub repo name colliding with an existing BugStage repo
-surfaces as a normal create-time validation error — no special-casing
-needed beyond that.
+Import fields are maintainer-writable only, same rule as the rest of
+`repositories`' `updateRule`. The existing unique index on (`project`,
+`name`) already prevents two repos of the same name in one project, so a
+GitHub repo name colliding with an existing BugStage repo surfaces as a
+normal create-time validation error.
+
+### 6.4 New collection: `githubSyncNotifications`
+
+Plugs into the existing per-type notification pattern (`releaseNotifications`,
+`discussionNotifications`, `commentNotifications` — see
+`hooks/notificationsCreate.go`, `hooks/notificationsProcess.go`), so repeated
+sync failures surface the same way other alerts already do (in-app +
+batched email).
+
+| field | type | notes |
+|---|---|---|
+| `id` | text (system) | |
+| `user` | relation → `users` | a maintainer being alerted |
+| `repository` | relation → `repositories`, `cascadeDelete: true` | the failing import |
+| `message` | text | human-readable failure summary |
+| `read` | bool | |
+| `processed` | bool | consumed by the same batch-email cron as the other notification types |
+| `created` / `updated` | autodate | |
+
+`listRule`/`viewRule`: `user = @request.auth.id`. `updateRule`: same pattern
+as `releaseNotifications` — a user may only toggle `read` on their own
+notification. `createRule`/`deleteRule`: unset (server-only).
 
 ## 7. Flows
 
-### 7.1 Registering a GitHub App for a project
+### 7.1 Setting up the App and the org installation
 
-1. Maintainer goes to **Project settings → Integrations → New GitHub App**.
-2. BugStage shows setup instructions for creating the App directly on
-   github.com:
-   - Webhook: **inactive** (no URL/secret needed).
-   - "Request user authorization (OAuth) during installation": unchecked.
-   - Callback URL: leave blank.
-   - Repository permissions: `Contents: Read-only`, `Metadata: Read-only`.
-   - No event subscriptions needed.
-3. Maintainer creates the App, generates a private key on its settings page,
-   and pastes the App ID + private key (+ optional slug) into BugStage's
-   form. This creates a `githubApps` record with `status: draft`.
-4. BugStage immediately attempts to verify the key: sign a JWT, call
-   `GET /app`. On success, sets `status: configured` and `lastVerifiedAt`;
-   on failure, `status: error` with `lastError` (e.g. malformed key, App ID
-   mismatch) surfaced inline — the maintainer fixes and retries.
+1. An operator creates the GitHub App directly on github.com (once, for the
+   whole instance): Webhook **inactive**, no callback URL, "Request user
+   authorization (OAuth) during installation" unchecked, permissions
+   `Contents: Read-only` + `Metadata: Read-only`, no event subscriptions.
+2. An operator installs the App on the org themselves, entirely on
+   github.com, choosing which repos to grant access to.
+3. The App ID, a generated private key, and the resulting installation id
+   are set as `BUGSTAGE_GITHUB_APP_ID` / `BUGSTAGE_GITHUB_APP_PRIVATE_KEY` /
+   `BUGSTAGE_GITHUB_INSTALLATION_ID` in the instance's environment, and the
+   process is (re)started — same deploy workflow as any other BugStage env
+   var.
+4. On startup, BugStage automatically validates the connection (§6.2):
+   mints an installation token, calls `GET /app/installations/{id}` for
+   account info, and caches `status: connected` + `accountLogin`. On
+   failure (bad id, App not installed there, etc.) it caches `status: error`
+   with a clear message instead.
+5. A maintainer can re-check anytime via **`POST /api/github/installation/validate`**
+   without restarting the process, or just read the cached result via
+   **`GET /api/github/installation`**.
 
-### 7.2 Installing the App on an org and registering the installation
+### 7.2 Importing a repository into a project
 
-1. Maintainer installs the App on their GitHub org themselves, entirely on
-   github.com (via the App's public install page or the org's own "Install
-   App" flow), choosing which repos to grant access to. BugStage is not
-   involved in this step.
-2. Maintainer copies the resulting installation id (visible in the URL on
-   the org's "Installed GitHub Apps" settings page) and pastes it into
-   BugStage under the `githubApps` record → **Add installation**. This
-   creates a `githubInstallations` record with `status: pending`.
-3. Validation happens asynchronously, either by the next reconciliation cron
-   tick (§7.4) or immediately via a **"Validate now"** button that runs the
-   same check on demand:
-   - Mint an installation token for the pasted id using this App's JWT.
-   - On success, call `GET /app/installations/{id}` for account info, set
-     `accountLogin`, `status: connected`.
-   - On failure (id doesn't exist, or isn't an installation of this App),
-     set `status: error` with a clear message (e.g. "installation id not
-     found for this App").
-
-### 7.3 Importing a repository
-
-1. Once an installation is `connected`, the maintainer opens a repo picker
-   in the project's Integrations tab, backed by `GET /installation/repositories`
-   using a fresh/cached installation token.
-2. Picking a repo creates a `repositories` record with `githubInstallation`,
+1. Once the installation is `connected`, a maintainer opens a repo picker
+   from within **any** project — the picker lists repos from the org via
+   `GET /installation/repositories` using a freshly minted installation
+   token.
+2. Picking a repo creates a `repositories` record (under that project) with
    `githubFullName`, `githubDefaultBranch` set, `importStatus: importing`,
    `readOnlyMirror: true`.
 3. `hooks/syncRepositoryOnDisk.go`'s `OnRecordAfterCreateSuccess("repositories")`
-   handler (currently always `git.PlainInit`s a fresh repo — see existing
-   lines 23-33) gains a branch: if the record has a `githubInstallation`,
-   clone from `https://x-access-token:{token}@github.com/{githubFullName}.git`
-   using `go-git` (already a dependency) instead of initializing empty.
-4. On success: `importStatus: synced`, `lastSyncedSha`/`lastSyncedAt` set.
-   On failure (clone error, repo too large, timeout): `importStatus: failed`,
-   `lastSyncError` set; the maintainer can retry from the UI.
+   handler (previously always `git.PlainInit`s a fresh repo) branches: if
+   `githubFullName` is set, it initializes an empty repo with HEAD pointed at
+   `githubDefaultBranch`, then fetches **every branch** from
+   `https://x-access-token:{token}@github.com/{githubFullName}.git` using
+   `go-git` (already a dependency) — see §7.3's `fetchAllGithubBranches` for
+   the actual refspec. Done asynchronously (`routine.FireAndForget`) so a
+   slow/large upstream fetch doesn't block the create request.
+4. On success: `importStatus: synced`, `lastSyncedSha`/`lastSyncedAt` set
+   (the default branch's SHA — see §6.3). On failure (fetch error, repo too
+   large, timeout): `importStatus: failed`, `lastSyncError` set; the
+   maintainer can retry.
+5. The same GitHub repo can be imported into more than one project
+   independently (two separate `repositories` records, each syncing on its
+   own) — nothing in this design prevents it.
 
-### 7.4 Ongoing sync — two cron jobs, no webhooks
+### 7.3 Ongoing sync — two cron jobs, no webhooks
 
 Both registered the same way existing cron jobs already are in this codebase
 (`app.Cron().Add(...)`, see `hooks/notificationsProcess.go:23`,
-`hooks/bans.go:27`, `hooks/gitWebApis.go:38`).
+`hooks/bans.go:27`, `hooks/gitWebApis.go:38`), in `hooks/githubMirror.go`.
+Both no-op immediately if `githubMirroringConfigured()` is false.
 
-**Content sync** (e.g. every 10 minutes, batched/round-robined so a large
-number of imported repos doesn't spike every tick):
-- For each `repositories` record with `importStatus` not `access_revoked`,
-  use its installation's cached token (minting/refreshing only if expired)
-  to `git fetch` the default branch and fast-forward the local ref.
-- Unlike an outbound mirror, an upstream force-push is expected and normal
-  here: if the fetch is non-fast-forward, force-update the local mirror ref
-  rather than failing — GitHub is the source of truth for an import.
-- On success: `importStatus: synced`, update `lastSyncedSha`/`lastSyncedAt`.
-- On failure: `importStatus: failed`, `lastSyncError` set; retried next tick
-  rather than immediately retried in-loop.
+**Content sync** (every 5 minutes, fixed, no batching for now):
+- Checks the cached installation status (§6.2); no-ops if it isn't
+  `connected` (reconciliation owns fixing that).
+- Mints **one** installation token for the whole tick, reused across every
+  imported repo.
+- For each `repositories` record with `githubFullName != ''` and
+  `importStatus` not `access_revoked`/`importing`, mirrors **every branch**,
+  not just the default one: `fetchAllGithubBranches` (`hooks/githubMirror.go`)
+  fetches with refspec `+refs/heads/*:refs/heads/*` against an anonymous
+  (unconfigured, never persisted) remote built fresh from the current
+  installation token, with `Force: true` and `Prune: true` — so a branch
+  deleted upstream is deleted locally too, and this one fetch call is reused
+  verbatim for both the initial import (§7.2) and every sync tick.
+- An upstream force-push is expected and normal here: if the fetch is
+  non-fast-forward, force-update rather than failing — GitHub is the source
+  of truth for an import.
+- `lastSyncedSha` still tracks specifically the default branch's tip (not
+  all branches) - it's a single-value "did the headline branch change"
+  signal for the UI, not a full mirror manifest.
+- On success: `importStatus: synced`, update `lastSyncedSha`/`lastSyncedAt`,
+  reset `consecutiveSyncFailures` to 0.
+- On failure: `importStatus: failed`, `lastSyncError` set,
+  `consecutiveSyncFailures` incremented; retried next tick. Once
+  `consecutiveSyncFailures` reaches 3 (~15 minutes of sustained failure at
+  the 5-minute interval), create a `githubSyncNotifications` row for every
+  maintainer, once per failure streak — not re-sent on every tick past the
+  threshold. The streak resets (and re-arms the alert) the next time a sync
+  for that repo succeeds.
 
-**Reconciliation** (less frequent, e.g. hourly):
-- For each `githubInstallations` record, attempt a token mint + call
-  `GET /installation/repositories`.
-- A failed mint (404/410/suspended) flips the installation to
-  `access_revoked`/`error`; all its imported repos flip to
-  `importStatus: access_revoked`, surfaced in the UI, and content sync skips
-  them.
-- A repo that disappears from the installation's accessible list but still
-  has a `repositories` record flips that repo to `access_revoked`
-  individually (the installation itself may still be fine — access to one
-  repo can be revoked independently).
+**Reconciliation** (less frequent, e.g. hourly, plus once at startup — §6.2):
+- Attempts a token mint + call `GET /installation/repositories`.
+- A failed mint (404/410/suspended) caches `status: error` and flips every
+  imported repo instance-wide to `importStatus: access_revoked`, since every
+  import depends on this one installation.
+- A repo that disappears from the org's accessible list but still has a
+  `repositories` record flips that repo to `access_revoked` individually
+  (access to one repo can be revoked independently of the whole
+  installation).
 - This is the polling replacement for the `installation` /
   `installation_repositories` webhook events this spec deliberately avoids.
 
-### 7.5 Imported repos are read-only in BugStage
+**On-demand equivalents** (no waiting for the next tick):
+- `GET /api/github/installation` — reads the cached status.
+- `POST /api/github/installation/validate` — runs the reconciliation logic
+  once, immediately, and returns the refreshed status.
+- `POST /api/github/repositories/{id}/sync` — runs the content-sync logic
+  for one repo, immediately.
 
-Since content flows one way (GitHub → BugStage), a local push to an
-imported repo would silently diverge from the upstream the next time content
-sync runs and force-updates the ref. `readOnlyMirror: true` must be checked
-by the existing git transport handlers (`hooks/gitOverSSH.go`,
-`hooks/gitOverHTTP.go`, `hooks/gitWebApis.go`) and reject pushes to such
-repos with a clear error rather than accepting them and having them
-overwritten on the next sync tick.
+All three are maintainer-only (`hooks/githubMirror.go`'s
+`requireMaintainerAuthMiddleware`, which also allows superuser auth).
 
-## 8. UI surfaces
+### 7.4 Imported repos are read-only in BugStage
 
-- **Project settings → Integrations tab**: list of `githubApps` (name,
-  status, "Add installation" action); per App, list of `githubInstallations`
-  (org login, status, "Validate now", "Browse repos to import").
-- **Repo picker modal**: repos visible to a connected installation, with
-  already-imported ones shown as such (disabled from re-import).
+Since content flows one way (GitHub → BugStage), a local push to an imported
+repo would silently diverge from the upstream the next time content sync
+runs and force-updates the ref. `readOnlyMirror: true` is checked before
+accepting a push. BugStage's only write-capable git transport is
+`git-receive-pack` over SSH (`hooks/gitOverSSH.go`) — the smart HTTP
+transport (`hooks/gitOverHTTP.go`) already only serves `git-upload-pack`
+(read), so no push path exists there to begin with. `serveGitCommand` in
+`hooks/gitOverSSH.go` looks up the target repo (via the shared
+`findRepositoryByPath` helper) before dispatching a `git-receive-pack`
+command and rejects it outright if `readOnlyMirror` is true.
+
+## 8. UI surfaces (not yet built — backend only so far)
+
+- **Instance-level "GitHub connection" admin view**: reads
+  `GET /api/github/installation` (org login, status, last error) with a
+  "Validate now" button. Purely informational/diagnostic — there's nothing
+  to create or edit here since the connection itself is env-var config, not
+  a record.
+- **Project settings → Integrations tab**: a repo picker sourced from the
+  org, plus the list of repos already imported into this project.
 - **Repository manage modal**: for imported repos, a read-only "Mirrored
   from GitHub" section — upstream URL, import/sync status badge, last
-  synced commit + timestamp, last error (if any), manual "Sync now" action.
+  synced commit + timestamp, last error (if any), manual "Sync now" button
+  (calls the endpoint in §7.3).
 
 ## 9. Permissions
 
-All `githubApps`/`githubInstallations` writes and repo-import actions are
-maintainer-only, consistent with every other project-scoped collection's
-`createRule`/`updateRule` (`@request.auth.maintainers_via_user.id ?!= ""`).
-Regular/anonymous users can at most view import status + upstream URL on
-non-private repos, same visibility rule already used for
-`repositories.viewRule`.
+Repo-import actions on `repositories`, and all `/api/github/*` routes, are
+maintainer-only, consistent with every other maintainer-gated collection in
+this codebase (`@request.auth.maintainer = true`). Regular/anonymous users
+can at most view import status + upstream URL on non-private repos, same
+visibility rule already used for `repositories.viewRule`.
+`githubSyncNotifications` follow the same per-user visibility rule as the
+other notification collections.
 
 ## 10. Security considerations
 
-- `privateKey` (on `githubApps`) and `installationToken` (on
-  `githubInstallations`) are hidden/secret fields, encrypted at rest, never
-  returned by any list/view API response.
-- No inbound HTTP endpoints are introduced by this feature at all — no
-  webhook route, no callback route — which removes an entire class of
-  signature-verification and CSRF concerns that an inbound flow would carry.
+- The App private key and the installation id never enter the database —
+  both are process-env secrets/config only.
+- Installation tokens are never persisted — minted on demand, held in memory
+  for the duration of one cron run (or one on-demand request), then
+  discarded.
+- No inbound HTTP endpoints are introduced by this feature — no webhook
+  route, no callback route — which removes an entire class of signature-
+  verification and CSRF concerns an inbound flow would carry.
 - Installation tokens are minted with the minimum permission set
   (`Contents: Read-only`, `Metadata: Read-only`) — BugStage never requests
   write access to anything on GitHub for this feature.
-- Deleting a `githubApps` or `githubInstallations` record cascade-deletes
-  dependent records (consistent with `cascadeDelete: true` used elsewhere)
-  but never calls out to GitHub to uninstall/revoke anything remotely —
-  that's a GitHub-side action the maintainer takes if desired.
+- Rotating/removing the org connection is purely an env-var + restart
+  operation — it never calls out to GitHub to uninstall/revoke anything
+  remotely.
 
 ## 11. Edge cases
 
-- **Installation id pasted incorrectly or for a different App:** caught at
-  validation time (§7.2), surfaced as `status: error` with a specific
+- **Installation id misconfigured, or for a different App:** caught at the
+  startup/reconciliation check, cached as `status: error` with a specific
   message; never silently treated as connected.
-- **Repo removed from the installation's grant, or installation
-  suspended/deleted on GitHub:** caught by the reconciliation cron (§7.4),
-  not instantly — there is a window (bounded by the reconciliation interval)
-  where BugStage doesn't yet know access was revoked. Acceptable trade-off
-  for avoiding webhooks; worth surfacing the reconciliation interval in the
-  UI so maintainers understand the lag.
+- **Repo removed from the org's grant, or the installation
+  suspended/deleted on GitHub:** caught by the reconciliation cron (§7.3),
+  not instantly — there is a window (bounded by the reconciliation interval,
+  or closed early via the on-demand validate endpoint) where BugStage
+  doesn't yet know access was revoked. Acceptable trade-off for avoiding
+  webhooks.
+- **Env vars changed/removed while repos still import:** there's no delete
+  hook to fire (nothing in the database to delete), but the next content
+  sync or reconciliation tick will see `githubMirroringConfigured() ==
+  false` or a failed token mint and flip affected repos to
+  `access_revoked` accordingly.
 - **Name collision on import** (GitHub repo name already used by another
   repo in the same BugStage project): rejected by the existing
   `(project, name)` unique index at create time; maintainer must rename
   during import.
+- **Same GitHub repo imported into two different projects:** allowed by
+  design (§7.2) — each import is an independent `repositories` record with
+  its own sync status.
 - **Repo too large / fetch timeout:** `importStatus: failed` with a
-  descriptive `lastSyncError`; should respect a configurable timeout
-  similar in spirit to the existing `BUGSTAGE_SMART_HTTP_MAX_EXEC_TIME`
-  pattern (`hooks/gitOverHTTP.go:31`).
+  descriptive `lastSyncError`; both the clone and the content-sync fetch run
+  under a 5-minute context timeout (`hooks/githubMirror.go`).
 - **Upstream default branch renamed:** next sync tick fails against the old
   `githubDefaultBranch`; reconciliation (or a manual re-check) should detect
   the new default branch and update the field rather than requiring the
-  maintainer to re-import.
-- **Project deleted:** `githubApps`/`githubInstallations` cascade-delete
-  with the project; imported repos' on-disk git directories are cleaned up
-  by the existing `OnRecordAfterDeleteSuccess("repositories")` handler in
-  `hooks/syncRepositoryOnDisk.go` (lines 15-21), unchanged.
+  maintainer to re-import. *(Not yet implemented — currently requires a
+  manual field update.)*
+- **Project deleted:** imported repos' on-disk git directories are cleaned
+  up by the existing `OnRecordAfterDeleteSuccess("repositories")` handler in
+  `hooks/syncRepositoryOnDisk.go`, unchanged.
 
 ## 12. Rollout
 
-- Fully opt-in and project-scoped — existing projects are unaffected until
-  a maintainer visits the new Integrations tab and registers an App.
-- No instance-level feature flag is needed (unlike an outbound-mirroring
-  feature, there's no shared App-client-id/secret to configure at the
-  instance level to begin with — see §5).
+- Fully opt-in — existing instances/projects are unaffected until all three
+  env vars are configured.
+- Instance-level-feature-flagged by construction: leaving any of
+  `BUGSTAGE_GITHUB_APP_ID`/`BUGSTAGE_GITHUB_APP_PRIVATE_KEY`/`BUGSTAGE_GITHUB_INSTALLATION_ID`
+  unset keeps the feature fully dormant (cron jobs and startup check no-op).
 
-## 13. Open questions (need a decision before implementation)
+## 13. Decisions log
 
-- **OQ-1:** Content-sync interval and batching strategy — fixed interval for
-  all repos vs. staggered/round-robin for installations with many repos?
-  Spec above assumes ~10 minutes with batching, but the right number depends
-  on expected installation sizes.
-- **OQ-2:** Should a project be limited to exactly one `githubApps` record,
-  or allowed several (e.g. one per external org)? A single App can itself be
-  installed on multiple orgs, which may cover most cases without needing
-  more than one App per project.
-- **OQ-3:** Should `readOnlyMirror` ever be toggleable off (letting a
-  maintainer "fork" an imported repo into a normal, independently-writable
-  BugStage repo, detaching it from sync)? Spec above assumes imports stay
-  read-only for their lifetime; detaching would need an explicit, separate
-  action.
-- **OQ-4:** Should failed content syncs (§7.4) alert maintainers via the
-  existing notifications system after N consecutive failures, the same way
-  the (removed) outbound-mirroring draft proposed for push failures?
+- **Single instance-wide GitHub App + org installation, entirely via env
+  vars** (§5, §6.1). Supersedes two earlier drafts: a per-project App model,
+  and (more recently) a global App with the installation modeled as a
+  database singleton row. The installation id is deploy-time configuration,
+  not application data with a lifecycle — there's nothing to create,
+  validate-and-store, or delete via the API.
+- **Runtime connection status is an in-memory cache, not persisted**
+  (§6.2). Refreshed at startup, hourly, and on-demand; a restart just means
+  an empty cache until the next refresh, not a stale database row.
+- **Content-sync interval: 5 minutes, fixed, no batching for now** (§7.3).
+  Simple starting point; revisit interval and batching/round-robin once real
+  installation sizes are known.
+- **Mirrors stay read-only permanently** (§7.4, §6.3). No "detach and make
+  writable" action — if that's ever needed it's a separate, explicit future
+  feature, not a toggle on the existing import.
+- **Repeated sync failures alert maintainers** (§7.3, §6.4). After 3
+  consecutive failed content-sync ticks for a repo, raise a notification via
+  a new `githubSyncNotifications` collection wired into the existing
+  notification batching system, once per failure streak.
+- **No webhooks, no hosted callbacks** (§5). All status detection is via
+  polling, with on-demand "validate now" / "sync now" endpoints for
+  immediate checks instead of waiting on cron.
+- **Every branch is mirrored, not just the default** (§7.2, §7.3).
+  `fetchAllGithubBranches` fetches `+refs/heads/*:refs/heads/*` with
+  `Prune: true`, so a branch deleted upstream disappears locally too. This
+  replaced the original single-branch `PlainCloneContext`
+  `ReferenceName`/`SingleBranch` approach, which was incompatible with
+  mirroring more than one branch - imports and ongoing syncs now share one
+  fetch implementation instead of cloning differently from how they sync.
+  Verified in isolation against a local multi-branch repo (the real test
+  org's repos only had one branch each, which couldn't have distinguished
+  old vs. new behavior): both branches appear after the first fetch, and a
+  branch deleted upstream is removed locally on the next fetch.
+- **Backend manually verified end-to-end**, twice (once per data-model
+  iteration), against a real GitHub App and a real test org/repo: env-var
+  config, automatic startup validation, JWT signing, installation token
+  minting, async clone, content re-sync, and read-only push rejection over
+  SSH all confirmed working.
+
+No open questions at this time — revisit this section if new ones surface
+during implementation, including when UI work starts (§8).

@@ -514,6 +514,30 @@ const readyWatcher = watch(() => app.store._ready, (ready) => {
         document.dispatchEvent(new CustomEvent("realtime:releases", { detail: e }));
     }, { expand: app.utils.defaultReleaseExpand });
 
+    // always listen so repository content changes (e.g. a GitHub mirror
+    // sync completing) can refresh what's currently on screen without
+    // requiring a manual reload
+    app.pb.collection("repositories").subscribe("*", (e) => {
+        document.dispatchEvent(new CustomEvent("realtime:repositories", { detail: e }));
+
+        const list = app.store.activeProject?.expand?.repositories_via_project;
+        if (!list?.length) {
+            return;
+        }
+
+        if (e.action == "delete") {
+            app.utils.removeByKey(list, "id", e.record.id);
+            return;
+        }
+
+        const match = list.find((r) => r.id == e.record.id);
+        if (match) {
+            Object.assign(match, e.record);
+        } else if (e.record.project == app.store.activeProject.id) {
+            list.push(e.record);
+        }
+    });
+
     // notifications
     // ---
     function updateStoreNotifications(storeArr, e) {
