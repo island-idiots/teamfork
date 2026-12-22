@@ -53,8 +53,8 @@ operate.
   hand.
 - Two-way sync (issues/PRs on GitHub are not reflected into BugStage
   discussions).
-- Mirroring branches other than the repo's default branch, tags, or
-  releases.
+- Mirroring tags or releases (every branch is mirrored, see §7.2/§7.3, but
+  tags/releases are out of scope for this spec).
 - Making an imported repo writable from BugStage — imports are permanent
   read-only mirrors of an upstream source (see §7.4).
 - GitLab support.
@@ -139,7 +139,7 @@ migration, no stale row to clean up.
 | field | type | notes |
 |---|---|---|
 | `githubFullName` | text | `{org}/{repo}` as it exists on GitHub; non-empty is what marks a repo as a GitHub import |
-| `githubDefaultBranch` | text | branch BugStage fetches and mirrors |
+| `githubDefaultBranch` | text | the branch BugStage's HEAD points at; every branch is mirrored regardless (see §7.3), this just marks which one is "the" default for display/HEAD purposes |
 | `importStatus` | select (`importing`, `synced`, `syncing`, `failed`, `access_revoked`) | empty/unset for non-imported repos |
 | `lastSyncedSha` | text | SHA last successfully fetched from GitHub's default branch |
 | `lastSyncedAt` | date | |
@@ -210,14 +210,16 @@ notification. `createRule`/`deleteRule`: unset (server-only).
    `readOnlyMirror: true`.
 3. `hooks/syncRepositoryOnDisk.go`'s `OnRecordAfterCreateSuccess("repositories")`
    handler (previously always `git.PlainInit`s a fresh repo) branches: if
-   `githubFullName` is set, it clones from
+   `githubFullName` is set, it initializes an empty repo with HEAD pointed at
+   `githubDefaultBranch`, then fetches **every branch** from
    `https://x-access-token:{token}@github.com/{githubFullName}.git` using
-   `go-git` (already a dependency) instead of initializing empty — done
-   asynchronously (`routine.FireAndForget`) so a slow/large upstream clone
-   doesn't block the create request.
-4. On success: `importStatus: synced`, `lastSyncedSha`/`lastSyncedAt` set.
-   On failure (clone error, repo too large, timeout): `importStatus: failed`,
-   `lastSyncError` set; the maintainer can retry.
+   `go-git` (already a dependency) — see §7.3's `fetchAllGithubBranches` for
+   the actual refspec. Done asynchronously (`routine.FireAndForget`) so a
+   slow/large upstream fetch doesn't block the create request.
+4. On success: `importStatus: synced`, `lastSyncedSha`/`lastSyncedAt` set
+   (the default branch's SHA — see §6.3). On failure (fetch error, repo too
+   large, timeout): `importStatus: failed`, `lastSyncError` set; the
+   maintainer can retry.
 5. The same GitHub repo can be imported into more than one project
    independently (two separate `repositories` records, each syncing on its
    own) — nothing in this design prevents it.
@@ -235,11 +237,19 @@ Both no-op immediately if `githubMirroringConfigured()` is false.
 - Mints **one** installation token for the whole tick, reused across every
   imported repo.
 - For each `repositories` record with `githubFullName != ''` and
-  `importStatus` not `access_revoked`/`importing`, `git fetch` the default
-  branch and force-update the local ref.
+  `importStatus` not `access_revoked`/`importing`, mirrors **every branch**,
+  not just the default one: `fetchAllGithubBranches` (`hooks/githubMirror.go`)
+  fetches with refspec `+refs/heads/*:refs/heads/*` against an anonymous
+  (unconfigured, never persisted) remote built fresh from the current
+  installation token, with `Force: true` and `Prune: true` — so a branch
+  deleted upstream is deleted locally too, and this one fetch call is reused
+  verbatim for both the initial import (§7.2) and every sync tick.
 - An upstream force-push is expected and normal here: if the fetch is
   non-fast-forward, force-update rather than failing — GitHub is the source
   of truth for an import.
+- `lastSyncedSha` still tracks specifically the default branch's tip (not
+  all branches) - it's a single-value "did the headline branch change"
+  signal for the UI, not a full mirror manifest.
 - On success: `importStatus: synced`, update `lastSyncedSha`/`lastSyncedAt`,
   reset `consecutiveSyncFailures` to 0.
 - On failure: `importStatus: failed`, `lastSyncError` set,
@@ -393,6 +403,17 @@ other notification collections.
 - **No webhooks, no hosted callbacks** (§5). All status detection is via
   polling, with on-demand "validate now" / "sync now" endpoints for
   immediate checks instead of waiting on cron.
+- **Every branch is mirrored, not just the default** (§7.2, §7.3).
+  `fetchAllGithubBranches` fetches `+refs/heads/*:refs/heads/*` with
+  `Prune: true`, so a branch deleted upstream disappears locally too. This
+  replaced the original single-branch `PlainCloneContext`
+  `ReferenceName`/`SingleBranch` approach, which was incompatible with
+  mirroring more than one branch - imports and ongoing syncs now share one
+  fetch implementation instead of cloning differently from how they sync.
+  Verified in isolation against a local multi-branch repo (the real test
+  org's repos only had one branch each, which couldn't have distinguished
+  old vs. new behavior): both branches appear after the first fetch, and a
+  branch deleted upstream is removed locally on the next fetch.
 - **Backend manually verified end-to-end**, twice (once per data-model
   iteration), against a real GitHub App and a real test org/repo: env-var
   config, automatic startup validation, JWT signing, installation token

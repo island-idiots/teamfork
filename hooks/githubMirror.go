@@ -202,9 +202,44 @@ func handleSyncRepositoryNow(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, fresh)
 }
 
-// cloneGithubImport performs the initial clone for a newly imported repo.
-// It's meant to be called out-of-band (see hooks/syncRepositoryOnDisk.go)
-// so a slow/large upstream clone doesn't block the record create request.
+// fetchAllGithubBranches mirrors every branch of fullName into gitRepo,
+// fast-forwarding or force-updating each refs/heads/* ref to match GitHub
+// exactly (including removing local branches deleted upstream). Used for
+// both the initial import and every subsequent content-sync tick - an
+// import is just "fetch everything into an empty repo".
+//
+// Uses an anonymous (unconfigured/unsaved) remote rather than a named
+// "origin" so this works the same whether or not the repo already has one
+// configured, and so a freshly minted installation token never needs to be
+// persisted into the repo's on-disk git config.
+func fetchAllGithubBranches(ctx context.Context, gitRepo *git.Repository, token, fullName string) error {
+	remote, err := gitRepo.CreateRemoteAnonymous(&config.RemoteConfig{
+		Name: "anonymous",
+		URLs: []string{githubCloneURL(token, fullName)},
+	})
+	if err != nil {
+		return err
+	}
+
+	refSpec := config.RefSpec("+refs/heads/*:refs/heads/*")
+
+	err = remote.FetchContext(ctx, &git.FetchOptions{
+		RefSpecs: []config.RefSpec{refSpec},
+		Force:    true,
+		Prune:    true,
+	})
+	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+		return err
+	}
+
+	return nil
+}
+
+// cloneGithubImport performs the initial import for a newly imported repo:
+// an empty repo with HEAD pointed at the configured default branch, then a
+// full fetch of every branch (see fetchAllGithubBranches). It's meant to be
+// called out-of-band (see hooks/syncRepositoryOnDisk.go) so a slow/large
+// upstream fetch doesn't block the record create request.
 func cloneGithubImport(app core.App, repoId, fullName, defaultBranch, path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -218,19 +253,19 @@ func cloneGithubImport(app core.App, repoId, fullName, defaultBranch, path strin
 		return markImportFailed(app, repoId, fmt.Errorf("failed to mint installation token: %w", err))
 	}
 
-	gitRepo, err := git.PlainCloneContext(ctx, path, &git.CloneOptions{
-		URL:           githubCloneURL(token, fullName),
-		SingleBranch:  true,
-		ReferenceName: plumbing.NewBranchReferenceName(defaultBranch),
-	})
+	gitRepo, err := git.PlainInit(path, false, git.WithDefaultBranch(plumbing.NewBranchReferenceName(defaultBranch)))
 	if err != nil {
-		return markImportFailed(app, repoId, fmt.Errorf("failed to clone %q: %w", fullName, err))
+		return markImportFailed(app, repoId, fmt.Errorf("failed to init repository: %w", err))
 	}
 	defer gitRepo.Close()
 
+	if err := fetchAllGithubBranches(ctx, gitRepo, token, fullName); err != nil {
+		return markImportFailed(app, repoId, fmt.Errorf("failed to fetch %q: %w", fullName, err))
+	}
+
 	sha := ""
-	if head, err := gitRepo.Head(); err == nil {
-		sha = head.Hash().String()
+	if ref, err := gitRepo.Reference(plumbing.NewBranchReferenceName(defaultBranch), true); err == nil {
+		sha = ref.Hash().String()
 	}
 
 	repo, err := app.FindRecordById("repositories", repoId)
@@ -321,18 +356,8 @@ func syncRepositoryContent(app core.App, repo *core.Record, token string) error 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	// an upstream force-push is expected and normal for an import - force
-	// the local mirror ref to match rather than failing on non-fast-forward
-	refSpec := config.RefSpec(fmt.Sprintf("+refs/heads/%s:refs/heads/%s", defaultBranch, defaultBranch))
-
-	fetchErr := gitRepo.FetchContext(ctx, &git.FetchOptions{
-		RemoteName: "origin",
-		RemoteURL:  githubCloneURL(token, fullName),
-		RefSpecs:   []config.RefSpec{refSpec},
-		Force:      true,
-	})
-	if fetchErr != nil && !errors.Is(fetchErr, git.NoErrAlreadyUpToDate) {
-		return recordSyncFailure(app, repo.Id, fmt.Errorf("fetch failed: %w", fetchErr))
+	if err := fetchAllGithubBranches(ctx, gitRepo, token, fullName); err != nil {
+		return recordSyncFailure(app, repo.Id, fmt.Errorf("fetch failed: %w", err))
 	}
 
 	sha := ""
