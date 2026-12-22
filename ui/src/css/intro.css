@@ -1,0 +1,13 @@
+.intro {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: var(--smSpacing);
+    margin: 10px 0 0;
+}
+
+.intro-header {
+    display: flex;
+    align-items: center;
+    gap: var(--xsSpacing);
+}

@@ -1,0 +1,4 @@
+[core]
+	bare = false
+	repositoryformatversion = 1
+	filemode = true

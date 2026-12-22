@@ -1,0 +1,8 @@
+.page-sidebar.repositories-sidebar {
+    @media (max-width: 800px) {
+        padding: var(--xsSpacing);
+        border: var(--borderWidth) solid var(--borderColor);
+        border-radius: var(--borderRadius);
+        max-height: 180px;
+    }
+}

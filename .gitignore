@@ -1,0 +1,22 @@
+test_pb_data/.*
+test_pb_data/logs.*
+test_pb_data/auxiliary.*
+test_pb_data/types.d.ts
+bs_data/*
+
+/.vscode/
+.idea
+
+.DS_Store
+
+/.builds/
+
+# plaintask todo files
+*.todo
+
+# generated markdown previews
+README.html
+LICENSE.html
+SECURITY.html
+CHANGELOG.html
+Dockerfile
