@@ -1,0 +1,33 @@
+.commits-explorer {
+    .commit-hash {
+        font-family: var(--monospaceFontFamily);
+        font-size: 0.87em;
+        margin-left: -5px;
+    }
+    .commit-author {
+        color: var(--surfaceTxtHintColor);
+    }
+    @media (max-width: 900px) {
+        .list-item.commit {
+            gap: 10px;
+        }
+    }
+    @media (max-width: 700px) {
+        .list-item.commit {
+            padding: 10px;
+            flex-wrap: wrap;
+            .commit-hash {
+                margin: 0;
+                width: 100%;
+            }
+            .commit-message {
+                width: 100%;
+            }
+            .meta {
+                margin-left: 0;
+                margin-top: -5px;
+                margin-bottom: -5px;
+            }
+        }
+    }
+}

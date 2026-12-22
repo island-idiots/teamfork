@@ -1,0 +1,150 @@
+/* PrismJS 1.30.0
+https://prismjs.com/download#themes=prism-tomorrow&languages=markup+css+clike+javascript+c+csharp+cpp+clojure+crystal+csv+d+dart+diff+docker+ejs+elixir+erb+go+go-module+haskell+java+julia+kotlin+lua+markdown+markup-templating+nginx+nim+nix+ocaml+odin+php+python+ruby+scala+sql+swift+tcl+toml+twig+typescript+yaml+zig&plugins=line-highlight+line-numbers+custom-class+normalize-whitespace */
+
+.prism-token.prism-block-comment,
+.prism-token.prism-cdata,
+.prism-token.prism-comment,
+.prism-token.prism-doctype,
+.prism-token.prism-prolog {
+    color: var(--prismCommentColor);
+}
+.prism-token.prism-namespace,
+.prism-token.prism-punctuation {
+    color: var(--prismPunctuationColor);
+}
+.prism-token.prism-deleted {
+    color: var(--prismDeletedColor);
+}
+.prism-token.prism-inserted {
+    color: var(--prismInsertedColor);
+}
+.prism-token.prism-function-name,
+.prism-token.prism-function {
+    color: var(--prismFunctionColor);
+}
+.prism-token.prism-boolean,
+.prism-token.prism-number {
+    color: var(--prismNumberColor);
+}
+.prism-token.prism-tag,
+.prism-token.prism-class-name,
+.prism-token.prism-constant,
+.prism-token.prism-property,
+.prism-token.prism-symbol {
+    color: var(--prismPropertyColor);
+}
+.prism-token.prism-attr-name,
+.prism-token.prism-atrule,
+.prism-token.prism-builtin,
+.prism-token.prism-important,
+.prism-token.prism-keyword,
+.prism-token.prism-selector,
+.prism-token.prism-entity,
+.prism-token.prism-operator,
+.prism-token.prism-url {
+    color: var(--prismKeywordColor);
+}
+.prism-token.prism-attr-value,
+.prism-token.prism-char,
+.prism-token.prism-regex,
+.prism-token.prism-string,
+.prism-token.prism-variable {
+    color: var(--prismStringColor);
+}
+.prism-token.prism-bold,
+.prism-token.prism-important {
+    font-weight: bold;
+}
+.prism-token.prism-italic {
+    font-style: italic;
+}
+.prism-token.prism-entity {
+    cursor: help;
+}
+
+/* ---------------------------------------------------------------- */
+
+.line-highlight {
+    position: absolute;
+    z-index: -1;
+    left: 0;
+    right: 0;
+    padding: inherit 0;
+    margin-top: 1em;
+    background: var(--prismLineHighlightColor);
+    pointer-events: none;
+    line-height: inherit;
+    white-space: pre;
+}
+@media print {
+    .line-highlight {
+        -webkit-print-color-adjust: exact;
+        color-adjust: exact;
+    }
+}
+
+.line-highlight:before,
+.line-highlight[data-end]:after {
+    content: attr(data-start);
+    position: absolute;
+    top: .4em;
+    left: .6em;
+    min-width: 1em;
+    padding: 0 .5em;
+    background-color: var(--prismLineHighlightColor);
+    color: var(--prismCommentColor);
+    text-align: center;
+    vertical-align: .3em;
+    border-radius: 999px;
+    text-shadow: none;
+}
+.line-highlight[data-end]:after {
+    content: attr(data-end);
+    top: auto;
+    bottom: .4em;
+}
+.line-numbers .line-highlight:after,
+.line-numbers .line-highlight:before {
+    content: none;
+}
+pre[id].linkable-line-numbers span.line-numbers-rows {
+    pointer-events: all;
+}
+pre[id].linkable-line-numbers span.line-numbers-rows>span:before {
+    cursor: pointer;
+}
+pre[id].linkable-line-numbers span.line-numbers-rows>span:hover:before {
+    background-color: var(--prismLineHighlightColor);
+}
+pre[class*=language-].line-numbers {
+    position: relative;
+    padding-left: 65px;
+    counter-reset: linenumber;
+}
+pre[class*=language-].line-numbers>code {
+    position: relative;
+    white-space: inherit;
+}
+.line-numbers .line-numbers-rows {
+    position: absolute;
+    pointer-events: none;
+    top: 0;
+    font-size: 100%;
+    left: -65px;
+    width: 50px;
+    letter-spacing: -1px;
+    user-select: none;
+    /* note: not borderColor because we want to change when a row is highlighted  */
+    border-right: 1px solid color-mix(in srgb, var(--surfaceAlt5Color), transparent 50%);
+}
+.line-numbers-rows>span {
+    display: block;
+    counter-increment: linenumber;
+}
+.line-numbers-rows>span:before {
+    content: counter(linenumber);
+    color: var(--prismCommentColor);
+    display: block;
+    padding-right: .8em;
+    text-align: right;
+}

@@ -1,0 +1,125 @@
+.notifications-dropdown {
+    width: 490px;
+    max-width: 90%;
+    max-height: none;
+
+    .notifications-header {
+        display: flex;
+        align-items: center;
+        width: auto;
+        gap: 5px;
+    }
+
+    .notifications-list  {
+        display: flex;
+        flex-direction: column;
+        max-height: 300px;
+        overflow: auto;
+        scrollbar-width: thin;
+        gap: 5px;
+        /* scrollbar offset */
+        padding-right: 5px;
+        margin-right: -5px;
+    }
+
+    .notification-list-item {
+        outline: 0;
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        gap: 10px;
+        padding: 7px 10px;
+        cursor: pointer;
+        min-height: var(--btnHeight);
+        border-radius: var(--borderRadius);
+        transition: background var(--animationSpeed);
+
+        .icon {
+            text-align: center;
+            min-width: 25px;
+            color: var(--surfaceTxtDisabledColor);
+            i {
+                vertical-align: top;
+                line-height: 1;
+            }
+        }
+        .content {
+            display: block;
+            width: 100%;
+            min-width: 0;
+        }
+        .description,
+        .excerpt {
+            width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .excerpt {
+            font-size: var(--smFontSize);
+            line-height: var(--smLineHeight);
+            color: var(--surfaceTxtHintColor);
+            margin-top: 5px;
+        }
+        .date {
+            flex-shrink: 0;
+            line-height: 1;
+            font-size: var(--smFontSize);
+            color: var(--surfaceTxtHintColor);
+        }
+
+        &:active,
+        &:hover,
+        &:focus-visible {
+            background: var(--surfaceAlt2Color);
+        }
+        &:active {
+            transition-duration: var(--activeAnimationSpeed);
+            background: var(--surfaceAlt3Color);
+        }
+    }
+
+    .empty-notifications {
+        display: flex;
+        width: 100%;
+        gap: 10px;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        flex-shrink: 0;
+        padding: var(--xsSpacing);
+        color: var(--surfaceTxtHintColor);
+        .icon {
+            font-size: 1.3em;
+            line-height: 1;
+            color: var(--surfaceTxtDisabledColor);
+        }
+    }
+}
+
+.notification-project-events-settings {
+    margin-top: var(--smSpacing);
+    .field {
+        padding: 2px 0;
+    }
+}
+
+.auth-btn-wrapper  {
+    position: relative;
+}
+
+.notifications-marker {
+    --size: 10px;
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: var(--size);
+    height: var(--size);
+    display: block;
+    background: var(--infoColor);
+    border-radius: 50%;
+    box-shadow: var(--boxShadow);
+    border: 1px solid var(--surfaceColor);
+    pointer-events: none;
+}

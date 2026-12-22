@@ -1,0 +1,76 @@
+.releases-list {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: var(--spacing);
+}
+
+.post.release {
+    .release-options {
+        margin-left: auto;
+    }
+    .meta-item.release-channel {
+        flex-shrink: 0;
+    }
+    @media (max-width: 600px) {
+        .post-header {
+            flex-wrap: wrap;
+            row-gap: 5px;
+            column-gap: 10px;
+        }
+        .post-title  .repo-name {
+            display: none;
+        }
+    }
+}
+
+.assets {
+    position: relative;
+    .assets-overlay {
+        position: absolute;
+        z-index: 2;
+        bottom: var(--borderWidth);
+        left: var(--borderWidth);
+        right: var(--borderWidth);
+        text-align: center;
+        padding: calc(2 * var(--xsSpacing)) 0 var(--xsSpacing);
+        background: var(--surfaceColor);
+        background: linear-gradient(180deg, transparent 0%, var(--surfaceColor) 90%);
+        border-bottom-left-radius: var(--borderRadius);
+        border-bottom-right-radius: var(--borderRadius);
+    }
+}
+
+.release-file-size-loader {
+    max-width: 50px;
+}
+
+.release-file-size {
+    color: var(--surfaceTxtHintColor);
+    @media (max-width: 600px) {
+        display: none;
+    }
+}
+
+.channel-filter-select {
+    max-width: 175px;
+}
+
+.releases-searchbar {
+    @media (max-width: 950px) {
+        gap: 10px;
+        .search-icon {
+            display: none;
+        }
+        .new-release-btn {
+            min-width: var(--btnHeight);
+            padding: 5px;
+            .txt {
+                display: none;
+            }
+        }
+        .channel-filter-select {
+            max-width: 130px;
+        }
+    }
+}

@@ -1,0 +1,54 @@
+.file-preview {
+    width: 100%;
+    display: block;
+    text-align: center;
+    scrollbar-width: thin;
+
+    > img, > object, > iframe {
+        display: inline-block;
+        vertical-align: top;
+        max-width: 100%;
+        height: auto;
+        border: 0;
+    }
+    > object, > iframe {
+        width: 100%;
+        &.audio {
+            min-height: 200px;
+        }
+        &.video {
+            min-height: 450px;
+        }
+        &.document {
+            min-height: 550px;
+        }
+    }
+
+    .text-file-preview {
+        display: block;
+        width: 100%;
+        text-align: left;
+        .code-block {
+            border: 0;
+            outline: 0;
+            overflow: visible;
+            word-break: break-word;
+            min-height: var(--btnHeight);
+            background: var(--surfaceAlt2Color);
+        }
+    }
+
+    .preview-fallback {
+        margin: var(--smSpacing) 0;
+        padding: 0 var(--smSpacing);
+    }
+
+    .loader {
+        margin: var(--smSpacing);
+    }
+}
+
+.explorer-list .list-item.preview .file-preview .code-block,
+.modal.preview .file-preview .code-block {
+    border-radius: 0;
+}

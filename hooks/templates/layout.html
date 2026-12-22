@@ -1,0 +1,218 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        body, html {
+            border: 0;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            padding: 20px;
+        }
+        .wrapper {
+            width: 850px;
+            max-width: 100%;
+            margin: auto;
+            word-break: break-word;
+            color: #272d35;
+            font-size: 14px;
+            line-height: 20px;
+            font-weight: normal;
+            font-family: Source Sans Pro, sans-serif, emoji;
+        }
+        strong {
+            font-weight: bold;
+        }
+        em, i {
+            font-style: italic;
+        }
+        p {
+            display: block;
+            margin: 10px 0;
+            font-family: inherit;
+        }
+        small {
+            font-size: 12px;
+            line-height: 16px;
+        }
+        hr {
+            display: block;
+            height: 1px;
+            border: 0;
+            width: 100%;
+            background: #dadfe7;
+            margin: 20px 0;
+        }
+        a {
+            color: inherit;
+            text-underline-offset: 4px;
+        }
+        a:hover, a:focus {
+            text-decoration: none;
+        }
+        pre {
+            display: block;
+            margin: 0;
+            padding: 0;
+            padding: 15px;
+            background: #f0f2f5;
+            border-radius: 10px;
+            white-space: pre-wrap;
+            word-spacing: normal;
+            word-break: break-word;
+            word-wrap: normal;
+            font-size: 14px;
+            line-height: 20px;
+            font-family: Source Sans Pro, sans-serif, emoji;
+        }
+        code {
+            font-size: 13px;
+            line-height: 18px;
+            font-family: Consolas, monospace, emoji;
+        }
+        img {
+            border-radius: 6px;
+        }
+        .center {
+            text-align: center;
+        }
+        .profile {
+            display: inline;
+            align-content: center;
+        }
+        .profile img {
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            margin-right: 3px;
+            vertical-align: middle;
+        }
+        .hidden {
+            display: none !important;
+        }
+        .btn {
+            display: inline-block;
+            vertical-align: top;
+            border: 0;
+            cursor: pointer;
+            color: #272d35 !important;
+            background: #e6e9ef !important;
+            text-decoration: none !important;
+            line-height: 40px;
+            width: auto;
+            min-width: 150px;
+            text-align: center;
+            padding: 0 20px;
+            margin: 5px 0;
+            font-family: Source Sans Pro, sans-serif, emoji;
+            font-size: 14px;
+            font-weight: bold;
+            border-radius: 10px;
+            box-sizing: border-box;
+        }
+
+        /* basic accordion styles for mail clients that don't support :checked */
+        .accordion {
+            display: block;
+            box-sizing: border-box;
+            border: 2px solid #e6e9ef;
+            margin: 10px 0;
+            border-radius: 10px;
+            background: #fff;
+        }
+        .accordion-header {
+            box-sizing: border-box;
+            padding: 10px 15px;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            background: #f0f2f5;
+        }
+        .accordion-content {
+            box-sizing: border-box;
+            padding: 15px;
+            background: #fff;
+            border-top: 2px solid #e6e9ef;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+        .accordion-content p:first-child {
+            margin-top: 0;
+        }
+        .accordion-content p:last-child {
+            margin-bottom: 0;
+        }
+        .accordion-header table {
+            width: 100%;
+            border: 0;
+            margin: 0;
+            padding: 0;
+            vertical-align: middle;
+            border-collapse: collapse;
+        }
+        .accordion-header .summary {
+            width: auto;
+            vertical-align: middle;
+        }
+        .accordion-header .ctrls {
+            white-space: nowrap;
+            text-align: right;
+        }
+        .accordion-header .toggle {
+            display: none;
+        }
+        .ctrl {
+            display: inline-block;
+            vertical-align: middle;
+            user-select: none;
+            cursor: pointer;
+            font-weight: bold;
+            margin: 0 5px;
+            transition: opacity 0.15s;
+        }
+        .ctrl:hover,
+        .ctrl:focus {
+            opacity: 0.8;
+        }
+        .accordion-checkbox {
+            display: none;
+        }
+
+        /* interactable accordion styles for modern mail clients that support :checked and ~ */
+        .checked-support {
+            display: none !important;
+        }
+        .checked-support:checked ~ .wrapper .accordion-header .ctrls {
+            width: 20%;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox ~ .accordion-header .toggle-hide,
+        .checked-support:checked ~ .wrapper .accordion-checkbox ~ .accordion-content {
+            display: none;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox ~ .accordion-header {
+            background: none;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox:checked ~ .accordion-header {
+            background: #f0f2f5;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox:checked ~ .accordion-content {
+            display: block;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox:checked ~ .accordion-header .toggle-show,
+        .checked-support:checked ~ .wrapper .accordion-checkbox ~ .accordion-header .toggle-hide {
+            display: none;
+        }
+        .checked-support:checked ~ .wrapper .accordion-checkbox:checked ~ .accordion-header .toggle-hide,
+        .checked-support:checked ~ .wrapper .accordion-checkbox ~ .accordion-header .toggle-show {
+            display: inline-block;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <input type="checkbox" checked class="checked-support">
+    <div class="wrapper">{{block "body" .}}{{end}}</div>
+</body>
+</html>

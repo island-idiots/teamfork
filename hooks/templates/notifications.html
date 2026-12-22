@@ -1,0 +1,153 @@
+{{ define "body" }}
+    {{ $total := .Total }}
+    {{ $appURL := (trimRight (.App.Settings).Meta.AppURL "/") }}
+
+    <p>
+        Hello {{ if .User.Get "name" }}{{ .User.Get "name" }}{{ else }}{{ .User.Get "username" }}{{ end }},
+        you have {{ $total }} new notification{{ if ne $total 1 }}s{{ end }}:
+    </p>
+
+    <div class="accordions">
+        {{ $shown:=0 }}
+
+        {{ range $index, $notification := (index .Notifications "releaseNotifications") }}
+            {{ $release := $notification.ExpandedOne "release" }}
+            {{ $channel := $release.ExpandedOne "channel" }}
+            {{ $repository := $channel.ExpandedOne "repository" }}
+            {{ $project := $repository.ExpandedOne "project" }}
+            {{ $releaseURL := (printf `%s/%s/%s/releases?expr=tag%%3D"%s"` $appURL ($project.Get "name") ($repository.Get "name") ($release.Get "tag") ) }}
+
+            {{ if (ge $shown $.MaxShow) }}
+                {{ break }}
+            {{ else }}
+                {{ $shown = (add $shown 1) }}
+                <div class="accordion">
+                    <input type="checkbox" class="accordion-checkbox" id="rn-{{ $notification.Id }}" {{ if eq $total 1 }}checked{{ end }}>
+                    <div class="accordion-header">
+                        <table>
+                            <tr>
+                                <td class="summary">
+                                    <a href="{{ $releaseURL }}" target="_blank" rel="noopener noreferrer">
+                                        Released
+                                        <strong>{{ $project.Get "name" }}/{{ $repository.Get "name" }}
+                                        {{ $release.Get "tag" }}</strong>
+                                        ({{ $channel.Get "name" }} channel)
+                                    </a>
+                                </td>
+                                <td class="ctrls">
+                                    <label for="rn-{{ $notification.Id }}" class="ctrl toggle toggle-show">Show &darr;</label>
+                                    <label for="rn-{{ $notification.Id }}" class="ctrl toggle toggle-hide">Hide &uarr;</label>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="accordion-content">
+                        <pre><code>{{ $release.Get "content" }}</code></pre>
+                        <p><em>For download options and more details please visit the <a href="{{ $releaseURL }}" target="_blank" rel="noopener noreferrer">release page</a>.</em></p>
+                    </div>
+                </div>
+            {{ end }}
+        {{ end }}
+
+        {{ range $index, $notification := (index .Notifications "discussionNotifications") }}
+            {{ $discussion := $notification.ExpandedOne "discussion" }}
+            {{ $author := $discussion.ExpandedOne "author" }}
+            {{ $category := $discussion.ExpandedOne "category" }}
+            {{ $project := $category.ExpandedOne "project" }}
+            {{ $numberId := (partialId $discussion.Id) }}
+            {{ $discussionURL := (printf `%s/%s/discussions/%s` $appURL ($project.Get "name") $numberId ) }}
+
+            {{ if (ge $shown $.MaxShow) }}
+                {{ break }}
+            {{ else }}
+                {{ $shown = (add $shown 1) }}
+                <div class="accordion">
+                    <input type="checkbox" class="accordion-checkbox" id="dn-{{ $notification.Id }}" {{ if eq $total 1 }}checked{{ end }}>
+                    <div class="accordion-header">
+                        <table>
+                            <tr>
+                                <td class="summary">
+                                    <span class="profile">
+                                        {{ if $author.Get "avatar" }}
+                                            <img src="{{ $appURL }}/api/files/users/{{ $author.Id }}/{{ $author.Get `avatar` }}?thumb=100x100">
+                                        {{ end }}
+                                        <strong>{{ $author.Get "username" }}</strong>
+                                    </span>
+                                    started discussion
+                                    <a href="{{ $discussionURL }}" target="_blank" rel="noopener noreferrer">
+                                        {{ $project.Get "title" }} - {{ $category.Get "name" }}: {{ $discussion.Get "title" }}
+                                    </a>
+                                </td>
+                                <td class="ctrls">
+                                    <label for="dn-{{ $notification.Id }}" class="ctrl toggle toggle-show">Show &darr;</label>
+                                    <label for="dn-{{ $notification.Id }}" class="ctrl toggle toggle-hide">Hide &uarr;</label>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="accordion-content">
+                        <pre><code>{{ $discussion.Get "content" }}</code></pre>
+                        <p><em>For more details, please visit the <a href="{{ $discussionURL }}" target="_blank" rel="noopener noreferrer">discussion page</a>.</em></p>
+                    </div>
+                </div>
+            {{ end }}
+        {{ end }}
+
+        {{ range $index, $notification := (index .Notifications "commentNotifications") }}
+            {{ $comment := $notification.ExpandedOne "comment" }}
+            {{ $author := $comment.ExpandedOne "author" }}
+            {{ $discussion := $comment.ExpandedOne "discussion" }}
+            {{ $category := $discussion.ExpandedOne "category" }}
+            {{ $project := $category.ExpandedOne "project" }}
+            {{ $numberId := (partialId $discussion.Id) }}
+            {{ $commentURL := (printf `%s/%s/discussions/%s#comment-%s` $appURL ($project.Get "name") $numberId $comment.Id) }}
+
+            {{ if (ge $shown $.MaxShow) }}
+                {{ break }}
+            {{ else }}
+                {{ $shown = (add $shown 1) }}
+                <div class="accordion">
+                    <input type="checkbox" class="accordion-checkbox" id="cn-{{ $notification.Id }}" {{ if eq $total 1 }}checked{{ end }}>
+                    <div class="accordion-header">
+                        <table>
+                            <tr>
+                                <td class="summary">
+                                    <span class="profile">
+                                        {{ if $author.Get "avatar" }}
+                                            <img src="{{ $appURL }}/api/files/users/{{ $author.Id }}/{{ $author.Get `avatar` }}?thumb=100x100">
+                                        {{ end }}
+                                        <strong>{{ $author.Get "username" }}</strong>
+                                    </span>
+                                    commented on
+                                    <a href="{{ $commentURL }}" target="_blank" rel="noopener noreferrer">
+                                        {{ $project.Get "title" }} - {{ $category.Get "name" }}: {{ $discussion.Get "title" }}
+                                    </a>
+                                </td>
+                                <td class="ctrls">
+                                    <label for="cn-{{ $notification.Id }}" class="ctrl toggle toggle-show">Show &darr;</label>
+                                    <label for="cn-{{ $notification.Id }}" class="ctrl toggle toggle-hide">Hide &uarr;</label>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="accordion-content">
+                        <pre><code>{{ $comment.Get "content" }}</code></pre>
+                        <p><em>To view or reply, please visit the <a href="{{ $commentURL }}" target="_blank" rel="noopener noreferrer">discussion page</a>.</em></p>
+                    </div>
+                </div>
+            {{ end }}
+        {{ end }}
+
+        {{ $remaining:=(sub $total .MaxShow) }}
+        {{ if gt $remaining 0 }}
+            <p><em>{{ $remaining }} more notification{{ if ne $remaining 1 }}s{{ end }}...</em></p>
+        {{ end }}
+    </div>
+
+    <hr>
+    <p class="center">
+        <small>You are receiving this email because you've subscribed to the listed project events.</small>
+        <br>
+        <small>To unsubscribe, please adjust your notification settings at <a href="{{ $appURL }}">{{ $appURL }}</a>.</small>
+    </p>
+{{ end }}
