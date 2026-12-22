@@ -56,15 +56,29 @@ export function baseRepositoryPage(route, titleSuffix, pageContent) {
                                 return;
                             }
 
-                            return t.button(
-                                {
-                                    type: "button",
-                                    className: "btn expanded-lg",
-                                    onclick: () => {
-                                        app.modals.openRepositoriesManage(app.store.activeProject);
+                            return t.div(
+                                { className: "flex-column gap-5" },
+                                t.button(
+                                    {
+                                        type: "button",
+                                        className: "btn expanded-lg",
+                                        onclick: () => {
+                                            app.modals.openRepositoriesManage(app.store.activeProject);
+                                        },
                                     },
-                                },
-                                t.span({ className: "txt" }, "Manage repositories"),
+                                    t.span({ className: "txt" }, "Manage repositories"),
+                                ),
+                                t.button(
+                                    {
+                                        type: "button",
+                                        className: "btn secondary expanded-lg",
+                                        onclick: () => {
+                                            app.modals.openGithubImport(app.store.activeProject);
+                                        },
+                                    },
+                                    t.i({ className: "ri-github-fill", ariaHidden: true }),
+                                    t.span({ className: "txt" }, "Import from GitHub"),
+                                ),
                             );
                         },
                     );

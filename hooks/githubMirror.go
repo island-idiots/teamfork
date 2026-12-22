@@ -102,6 +102,7 @@ func GithubMirrorSync(app core.App) {
 
 		g.GET("/installation", handleGetInstallationStatus)
 		g.POST("/installation/validate", handleValidateInstallation)
+		g.GET("/repositories/available", handleListAvailableRepositories)
 		g.POST("/repositories/{id}/sync", handleSyncRepositoryNow)
 
 		return se.Next()
@@ -143,6 +144,27 @@ func handleValidateInstallation(e *core.RequestEvent) error {
 	}
 
 	return e.JSON(http.StatusOK, getGithubInstallationStatus())
+}
+
+// handleListAvailableRepositories lists every repo the instance's org
+// installation has been granted access to, for the "Import from GitHub"
+// repo picker.
+func handleListAvailableRepositories(e *core.RequestEvent) error {
+	if !githubMirroringConfigured() {
+		return e.BadRequestError("This instance has no GitHub App/installation configured", nil)
+	}
+
+	token, _, err := mintGithubInstallationToken(e.Request.Context(), githubInstallationID())
+	if err != nil {
+		return e.InternalServerError("Failed to mint installation token", err)
+	}
+
+	repos, err := listGithubInstallationRepositories(e.Request.Context(), token)
+	if err != nil {
+		return e.InternalServerError("Failed to list installation repositories", err)
+	}
+
+	return e.JSON(http.StatusOK, repos)
 }
 
 func handleSyncRepositoryNow(e *core.RequestEvent) error {
