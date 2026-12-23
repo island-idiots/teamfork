@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
@@ -17,6 +18,8 @@ import (
 func TestCommentsList(t *testing.T) {
 	t.Parallel()
 
+	// comments visibility now follows discussions: plain project membership,
+	// not a per-record "private" flag (removed entirely by the migration).
 	scenarios := []tests.ApiScenario{
 		{
 			Name:           "guest",
@@ -25,19 +28,15 @@ func TestCommentsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":9`,
-			},
-			NotExpectedContent: []string{
-				`"discussion":"kbsa9ch7hwyx0ck-4"`, // private
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       9,
 			},
 		},
 		{
-			Name:   "regular user (no private author)",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/comments/records",
 			Headers: map[string]string{
@@ -46,19 +45,15 @@ func TestCommentsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":9`,
-			},
-			NotExpectedContent: []string{
-				`"discussion":"kbsa9ch7hwyx0ck-4"`, // private
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       9,
 			},
 		},
 		{
-			Name:   "regular banned user",
+			Name:   "banned user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/comments/records",
 			Headers: map[string]string{
@@ -67,34 +62,31 @@ func TestCommentsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":9`,
-			},
-			NotExpectedContent: []string{
-				`"discussion":"kbsa9ch7hwyx0ck-4"`, // private
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       9,
 			},
 		},
 		{
-			Name:   "regular user (private author)",
-			Method: http.MethodGet,
-			URL:    "/api/collections/comments/records",
+			// member sees every comment in the project, not just their own
+			Name:           "regular user (member of project_a)",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/comments/records",
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":12`,
-				`"discussion":"kbsa9ch7hwyx0ck-4"`, // private
+				`"totalItems":11`,
+				`"discussion":"kbsa9ch7hwyx0ck-4"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       12,
+				"OnRecordEnrich":       11,
 			},
 		},
 		{
@@ -128,38 +120,34 @@ func TestCommentView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing comment in public discussion",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/comments/records/c8q22b9xnkhmwh7",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"c8q22b9xnkhmwh7"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing comment in private discussion",
+			Name:            "guest (no role)",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/comments/records/y6q9yvghaiax8v1",
+			URL:             "/api/collections/comments/records/c8q22b9xnkhmwh7",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing comment in public discussion",
+			Name:   "regular user without a role on the project",
 			Method: http.MethodGet,
 			URL:    "/api/collections/comments/records/c8q22b9xnkhmwh7",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "regular user (member) accessing a comment in the project",
+			Method: http.MethodGet,
+			URL:    "/api/collections/comments/records/c8q22b9xnkhmwh7",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
+			},
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"c8q22b9xnkhmwh7"`,
@@ -171,13 +159,14 @@ func TestCommentView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "banned user accessing comment in public discussion",
+			// banned members can still view, only posting/moderation is blocked
+			Name:   "banned member accessing a comment",
 			Method: http.MethodGet,
 			URL:    "/api/collections/comments/records/c8q22b9xnkhmwh7",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular4@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular4@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"c8q22b9xnkhmwh7"`,
@@ -189,25 +178,13 @@ func TestCommentView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "regular user accessing comment in private discussion that they are not author of",
-			Method: http.MethodGet,
-			URL:    "/api/collections/comments/records/y6q9yvghaiax8v1",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "regular user accessing comment in their own private discussion",
+			Name:   "regular user accessing their own comment, after being granted a role",
 			Method: http.MethodGet,
 			URL:    "/api/collections/comments/records/y6q9yvghaiax8v1",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"y6q9yvghaiax8v1"`,
@@ -297,7 +274,7 @@ func TestCommentCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -315,7 +292,7 @@ func TestCommentCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			// check at least once that the lastActivity was updated
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				discussion, err := app.FindRecordById("discussions", "kbsa9ch7hwyx0ck-3")
@@ -369,7 +346,7 @@ func TestCommentCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -404,7 +381,7 @@ func TestCommentCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"discussion":"kbsa9ch7hwyx0ck-4"`,
@@ -446,7 +423,7 @@ func TestCommentCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -465,7 +442,7 @@ func TestCommentCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"discussion":"98k12q3whuqz6bh-1"`,
@@ -508,7 +485,7 @@ func TestCommentCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -525,7 +502,7 @@ func TestCommentCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular4@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular4@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -698,11 +675,15 @@ func TestCommentCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "required validators",
+			// a missing discussion fails the membership permission rule
+			// before field validation runs - see api_categories_test.go's
+			// equivalent note.
+			Name:   "required validators (discussion supplied so the rule passes)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/comments/records",
 			Body: strings.NewReader(`{
-				"author":"hfbbr4l156nrcrm"
+				"author":"hfbbr4l156nrcrm",
+				"discussion":"kbsa9ch7hwyx0ck-3"
 			}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
@@ -711,7 +692,6 @@ func TestCommentCreate(t *testing.T) {
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
 				`"data":{`,
-				`"discussion":{"code":"validation_required"`,
 				`"content":{"code":"validation_required"`,
 			},
 			ExpectedEvents: map[string]int{
@@ -724,6 +704,21 @@ func TestCommentCreate(t *testing.T) {
 				"OnRecordValidate":         1,
 				"OnRecordAfterCreateError": 1,
 			},
+		},
+		{
+			Name:   "missing discussion fails the permission rule",
+			Method: http.MethodPost,
+			URL:    "/api/collections/comments/records",
+			Body: strings.NewReader(`{
+				"author":"hfbbr4l156nrcrm"
+			}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 	}
 
@@ -755,7 +750,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -769,7 +764,7 @@ func TestCommentUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"content":"updated"`,
@@ -804,7 +799,7 @@ func TestCommentUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"content":"updated"`,
@@ -831,14 +826,14 @@ func TestCommentUpdate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "regular user updating their comment in locked discussion",
+			Name:   "regular user updating a comment in locked discussion",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/comments/records/aqvfmf1z2ifsgep",
 			Body:   strings.NewReader(`{"content":"updated"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -851,7 +846,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -864,7 +859,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -877,7 +872,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -890,7 +885,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -903,7 +898,7 @@ func TestCommentUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				bans, err := app.FindCollectionByNameOrId("bans")
 				if err != nil {

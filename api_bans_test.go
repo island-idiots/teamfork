@@ -8,23 +8,25 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
+// bans is now a superuser-only collection (see
+// docs/features/project-roles-rbac.md §8): no permission in the new role
+// catalog covers user moderation, so every declarative rule was set to nil
+// rather than mapped onto a role permission. Holding the global Admin role
+// (e.g. test@example.com) is no longer enough - only an actual superuser
+// can list/view/create/update/delete bans.
+
 func TestBansList(t *testing.T) {
 	t.Parallel()
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/bans/records",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"totalItems":0`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                    0,
-				"OnRecordsListRequest": 1,
-			},
+			Name:            "guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/bans/records",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "regular user",
@@ -33,22 +35,29 @@ func TestBansList(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"totalItems":0`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                    0,
-				"OnRecordsListRequest": 1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/bans/records",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser",
+			Method: http.MethodGet,
+			URL:    "/api/collections/bans/records",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -77,7 +86,7 @@ func TestBanView(t *testing.T) {
 			Method:          http.MethodGet,
 			URL:             "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
@@ -89,16 +98,28 @@ func TestBanView(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser",
+			Method: http.MethodGet,
+			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -128,7 +149,7 @@ func TestBanCreate(t *testing.T) {
 			URL:             "/api/collections/bans/records",
 			Body:            strings.NewReader(`{"user":"j4fpu9osy4a032w"}`),
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  400,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
@@ -141,30 +162,30 @@ func TestBanCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  400,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular different user",
-			Method: http.MethodPost,
-			URL:    "/api/collections/bans/records",
-			Body:   strings.NewReader(`{"user":"j4fpu9osy4a032w"}`),
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  400,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "maintainer - minimal valid data",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/bans/records",
 			Body:   strings.NewReader(`{"user":"j4fpu9osy4a032w"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser - minimal valid data",
+			Method: http.MethodPost,
+			URL:    "/api/collections/bans/records",
+			Body:   strings.NewReader(`{"user":"j4fpu9osy4a032w"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -193,7 +214,7 @@ func TestBanCreate(t *testing.T) {
 			URL:    "/api/collections/bans/records",
 			Body:   strings.NewReader(`{"user":"b2czq1yupxvpcko"}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 400,
@@ -215,18 +236,18 @@ func TestBanCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer ban",
+			Name:   "banning a global role holder",
 			Method: http.MethodPost,
 			URL:    "/api/collections/bans/records",
 			Body:   strings.NewReader(`{"user":"hfbbr4l156nrcrm"}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
 				`"data":{`,
-				`"user":{"code":"no_maintainer_ban"`,
+				`"user":{"code":"no_global_role_ban"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                        0,
@@ -254,7 +275,7 @@ func TestBanUpdate(t *testing.T) {
 			URL:             "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			Body:            strings.NewReader(`{"note":"abc"}`),
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
@@ -267,17 +288,30 @@ func TestBanUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			Body:   strings.NewReader(`{"note":"abc"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser",
+			Method: http.MethodPatch,
+			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
+			Body:   strings.NewReader(`{"note":"abc"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -309,7 +343,7 @@ func TestBanUpdate(t *testing.T) {
 				"note":"` + strings.Repeat("a", 501) + `"
 			}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 400,
@@ -348,7 +382,7 @@ func TestBanDelete(t *testing.T) {
 			Method:          http.MethodDelete,
 			URL:             "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
@@ -360,16 +394,28 @@ func TestBanDelete(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser",
+			Method: http.MethodDelete,
+			URL:    "/api/collections/bans/records/mh23u8wm0l3ihbo",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 204,

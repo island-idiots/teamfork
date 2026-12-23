@@ -78,7 +78,7 @@ export function discussionCommentsList() {
             return data.comments.map(commentPost);
         },
         () => {
-            if (!app.store.hasMaintainerAuth && pageData.discussion.locked) {
+            if (!app.store.hasProjectPermission("manageDiscussions") && pageData.discussion.locked) {
                 return t.div(
                     { className: "inline-flex txt-hint m-auto" },
                     t.i({ className: "ri-lock-line", ariaHidden: true }),

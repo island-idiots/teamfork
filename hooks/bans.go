@@ -9,19 +9,19 @@ import (
 
 // BansCleanup ensures that expired ban records are deleted.
 func BansCleanup(app core.App) {
-	noMaintainerBan := func(e *core.RecordEvent) error {
+	noGlobalRoleBan := func(e *core.RecordEvent) error {
 		userId := e.Record.GetString("user")
-		user, err := e.App.FindRecordById("users", userId)
-		if err == nil && user.GetBool("maintainer") {
+		hasGlobalRole, err := userHasAnyGlobalRole(e.App, userId)
+		if err == nil && hasGlobalRole {
 			return validation.Errors{
-				"user": validation.NewError("no_maintainer_ban", "Maintainers cannot be banned"),
+				"user": validation.NewError("no_global_role_ban", "Users with a global role cannot be banned"),
 			}
 		}
 
 		return e.Next()
 	}
-	app.OnRecordCreate("bans").BindFunc(noMaintainerBan)
-	app.OnRecordUpdate("bans").BindFunc(noMaintainerBan)
+	app.OnRecordCreate("bans").BindFunc(noGlobalRoleBan)
+	app.OnRecordUpdate("bans").BindFunc(noGlobalRoleBan)
 
 	// slight offset to avoid running too many things at the same time
 	app.Cron().Add("expiredBansCleanup", "3 * * * *", func() {

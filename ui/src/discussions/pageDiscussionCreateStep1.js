@@ -3,7 +3,7 @@ export function pageDiscussionCreateStep1(route) {
         // no user
         !app.store.user?.id ||
         // no categories for regular user
-        (!app.store.hasMaintainerAuth && !app.store.activeProjectCategories.find((c) => !c.locked))
+        (!app.store.hasProjectPermission("manageDiscussions") && !app.store.activeProjectCategories.find((c) => !c.locked))
     ) {
         window.location.replace(app.store.activeProjectDiscussionsURL);
         return;
@@ -45,7 +45,7 @@ export function pageDiscussionCreateStep1(route) {
                         const result = [];
 
                         for (const category of app.store.activeProjectCategories) {
-                            if (category.locked && !app.store.hasMaintainerAuth) {
+                            if (category.locked && !app.store.hasProjectPermission("manageDiscussions")) {
                                 continue;
                             }
 

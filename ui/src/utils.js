@@ -1173,6 +1173,125 @@ const utils = {
         return identifier[0].toUpperCase();
     },
 
+    /**
+     * Returns the name of a role `author` holds on `projectId` (or a global
+     * role if they hold none there), for use as a post author badge - e.g.
+     * "Project Manager" next to a discussion/comment author's name.
+     *
+     * Expects `author` to have been fetched with its
+     * `projectRoles_via_user.role` expanded (see defaultDiscussionExpand /
+     * defaultCommentExpand).
+     *
+     * @param  {Object} author
+     * @param  {string} [projectId] defaults to the active project
+     * @return {string}
+     */
+    authorRoleLabel(author, projectId) {
+        projectId = projectId || app.store.activeProject?.id;
+
+        const roles = author?.expand?.projectRoles_via_user || [];
+        if (!roles.length) {
+            return "";
+        }
+
+        const onProject = projectId ? roles.find((pr) => pr.project == projectId) : null;
+        const global = roles.find((pr) => !pr.project);
+
+        return (onProject || global)?.expand?.role?.name || "";
+    },
+
+    // the "roles" collection's permission fields, split by whether they're
+    // ever evaluated on a per-project projectRoles row or a project-less
+    // (global/instance-wide) one - see docs/features/project-roles-rbac.md
+    // §4.1/§4.2.
+    projectPermissionNames: [
+        "readRepositories",
+        "writeRepositories",
+        "manageRepositories",
+        "manageDiscussions",
+        "manageMembers",
+        "manageProjectSettings",
+    ],
+    globalPermissionNames: [
+        "manageProjects",
+        "assignProjectManagers",
+        "grantGlobalRoles",
+    ],
+
+    /**
+     * Returns whether assigning `role` as a project-less/global grant would
+     * actually grant anything (i.e. at least one of its instance-wide
+     * permissions is set) - unlike a per-project assignment, a global row
+     * grants nothing at all from a role with none of these set (there's no
+     * equivalent of "plain membership" for a project-less row).
+     *
+     * @param  {Object} role
+     * @return {boolean}
+     */
+    isRoleGlobalMeaningful(role) {
+        return app.utils.globalPermissionNames.some((p) => !!role?.[p]);
+    },
+
+    /**
+     * Returns whether `role` is designed purely for project-less/global
+     * assignment - none of its project-scoped permissions are set, but at
+     * least one of its global ones is (e.g. the seeded Admin role).
+     * Assigning such a role *per-project* would still grant baseline
+     * membership same as any other role, but every permission that gives
+     * the role its name/purpose would silently never apply there, which is
+     * confusing - hide these from the per-project role picker so "I just
+     * want to grant membership" naturally points at Member instead.
+     *
+     * @param  {Object} role
+     * @return {boolean}
+     */
+    isRoleGlobalOnly(role) {
+        const hasProjectPerm = app.utils.projectPermissionNames.some((p) => !!role?.[p]);
+        return !hasProjectPerm && app.utils.isRoleGlobalMeaningful(role);
+    },
+
+    /**
+     * Returns a human-readable summary of every permission `role` grants
+     * (both project-scoped and global ones), for use as a tooltip next to
+     * a role checkbox/label.
+     *
+     * @param  {Object} role
+     * @return {string}
+     */
+    rolePermissionsSummary(role) {
+        const granted = [...app.utils.projectPermissionNames, ...app.utils.globalPermissionNames]
+            .filter((p) => !!role?.[p]);
+
+        if (!granted.length) {
+            return "No specific permissions (grants baseline project membership only)";
+        }
+
+        return granted.join(", ");
+    },
+
+    _rolesCatalogPromise: null,
+
+    /**
+     * Returns the full "roles" catalog, cached for the lifetime of the
+     * page (the catalog is superuser-curated and rarely changes - a hard
+     * refresh picks up any edits).
+     *
+     * @return {Promise<Array>}
+     */
+    loadRolesCatalog() {
+        if (!app.utils._rolesCatalogPromise) {
+            app.utils._rolesCatalogPromise = app.pb.collection("roles").getFullList({
+                sort: "name",
+                requestKey: "rolesCatalog",
+            }).catch((err) => {
+                app.utils._rolesCatalogPromise = null;
+                throw err;
+            });
+        }
+
+        return app.utils._rolesCatalogPromise;
+    },
+
     // ---------------------------------------------------------------
 
     imageExtensions: [".jpg", ".jpeg", ".png", ".svg", ".gif", ".jfif", ".webp", ".avif"],
@@ -1292,11 +1411,11 @@ const utils = {
     // Default relation expand strings
     // ---------------------------------------------------------------
 
-    defaultUserExpand: "notificationSettings_via_user",
-    defaultProjectExpand: "pinnedDiscussions.author,labels_via_project,categories_via_project,repositories_via_project,links_via_project",
+    defaultUserExpand: "notificationSettings_via_user,projectRoles_via_user.role",
+    defaultProjectExpand: "pinnedDiscussions.author,labels_via_project,categories_via_project,repositories_via_project,links_via_project,projectRoles_via_project.role",
     defaultReleaseExpand: "channel",
-    defaultCommentExpand: "author,commentHistory_via_comment",
-    defaultDiscussionExpand: "author,pinnedComment.author,discussionHistory_via_discussion",
+    defaultCommentExpand: "author,author.projectRoles_via_user.role,commentHistory_via_comment",
+    defaultDiscussionExpand: "author,author.projectRoles_via_user.role,pinnedComment.author,discussionHistory_via_discussion",
     defaultDiscussionNotificationsExpand: "discussion.author,discussion.category.project",
     defaultCommentNotificationsExpand: "comment.author,comment.discussion.category.project",
     defaultReleaseNotificationsExpand: "release.channel.repository.project",

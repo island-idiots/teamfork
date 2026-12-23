@@ -12,7 +12,7 @@ export function baseRepositoryPage(route, titleSuffix, pageContent) {
 
     // redirect regular users to discussions if there are no repositories
     if (
-        !app.store.hasMaintainerAuth &&
+        !app.store.hasProjectPermission("manageRepositories") &&
         !app.store.activeProjectRepositories.length &&
         app.store.activeProjectCategories.length > 0
     ) {
@@ -52,7 +52,7 @@ export function baseRepositoryPage(route, titleSuffix, pageContent) {
                         t.figure({ className: "icon" }, t.i({ className: "ri-git-repository-line", ariaHidden: true })),
                         t.div({ className: "content" }, "The project doesn't have repositories to show yet."),
                         () => {
-                            if (!app.store.hasMaintainerAuth) {
+                            if (!app.store.hasProjectPermission("manageRepositories")) {
                                 return;
                             }
 

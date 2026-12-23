@@ -44,7 +44,7 @@ func GitOverHTTP(app core.App) {
 		}
 
 		g := se.Router.Group("/git/{projectName}/{repoName}").
-			Bind(requireMaintainerAuthForPrivateRepoMiddleware(false))
+			Bind(requireReadRepositoriesMiddleware(false))
 
 		g.GET("/info/refs", gsh.gitInfoRefs)
 		g.POST("/git-upload-pack", gsh.gitServiceRPC(transport.UploadPackService))

@@ -3,7 +3,7 @@ import { discussionsList, statusOptions } from "./discussionsList";
 export function pageDiscussions(route) {
     // redirect for non-maintainers if there are no discussion categories
     if (
-        !app.store.hasMaintainerAuth
+        !app.store.hasProjectPermission("manageDiscussions")
         && !app.store.activeProjectCategories.length
     ) {
         window.location.replace(app.store.activeProjectCodeURL);
@@ -104,7 +104,7 @@ export function pageDiscussions(route) {
                         ),
                         t.div({ className: "content" }, "The project doesn't have any discussion categories yet."),
                         () => {
-                            if (!app.store.hasMaintainerAuth) {
+                            if (!app.store.hasProjectPermission("manageDiscussions")) {
                                 return;
                             }
 
@@ -187,7 +187,7 @@ export function pageDiscussions(route) {
                                                 if (category.locked) {
                                                     return t.i({
                                                         className: "ri-shield-user-line txt-sm txt-hint",
-                                                        ariaLabel: app.attrs.tooltip("Only maintainers can create", "right"),
+                                                        ariaLabel: app.attrs.tooltip("Only users who can manage discussions can create", "right"),
                                                     });
                                                 }
                                             },
@@ -195,7 +195,7 @@ export function pageDiscussions(route) {
                                     });
                                 },
                                 () => {
-                                    if (!app.store.hasMaintainerAuth) {
+                                    if (!app.store.hasProjectPermission("manageDiscussions")) {
                                         return;
                                     }
 

@@ -18,10 +18,13 @@ window.app.modals.openModerationModal = function(modalSettings = {
     onbeforeclose: null, // function(el) {},
     onafterclose: null, // function(el) {},
 }) {
-    if (!app.store.user?.maintainer) {
-        console.warn("[openModerationModal] need to be authenticated as maintainer to use this method");
-        return;
-    }
+    // bans is now a superuser-only collection (see
+    // docs/features/project-roles-rbac.md §8) - no role permission covers
+    // user moderation, and the app UI never authenticates as an actual
+    // PocketBase superuser, so this is unreachable until/unless there's a
+    // dedicated UI story for it.
+    console.warn("[openModerationModal] user moderation now requires superuser auth, which this app UI never holds");
+    return;
 
     const modal = moderationModal(modalSettings);
 

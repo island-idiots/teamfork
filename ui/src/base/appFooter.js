@@ -43,9 +43,15 @@ export function appFooter() {
                 )
             ),
 
-            // users moderation btn
+            // users moderation btn - removed: bans is now a superuser-only
+            // collection (see docs/features/project-roles-rbac.md §8), no
+            // role permission covers user moderation anymore, so this was
+            // unreachable for every regular app user. Re-add once/if there's
+            // a dedicated UI story for it.
+
+            // global roles btn
             () => {
-                if (!app.store.user?.maintainer) {
+                if (!app.store.hasGlobalPermission("grantGlobalRoles")) {
                     return;
                 }
 
@@ -54,11 +60,11 @@ export function appFooter() {
                         type: "button",
                         className: "list-item handle",
                         onclick: () => {
-                            app.modals.openModerationModal();
+                            app.modals.openGlobalRoles();
                         },
                     },
-                    t.i({ className: "ri-user-forbid-line", ariaHidden: true }),
-                    t.span({ className: "txt" }, "Users moderation"),
+                    t.i({ className: "ri-shield-user-line", ariaHidden: true }),
+                    t.span({ className: "txt" }, "Global roles"),
                 );
             },
         ),

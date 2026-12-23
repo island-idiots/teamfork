@@ -68,7 +68,7 @@ func bindAppHooks(app core.App) {
 	hooks.UIExtensions(app)
 	hooks.FilterUserFields(app)
 	hooks.SingleHomepage(app)
-	hooks.QuickMaintainerCheck(app)
+	hooks.ProjectRoles(app)
 	hooks.NormalizeBlobReferences(app)
 	hooks.AnonymizeDeletedUser(app)
 	hooks.AutoincrementDiscussionId(app)

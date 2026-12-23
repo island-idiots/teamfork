@@ -30,9 +30,11 @@ window.app.modals.openCommitDiff = function(project, repo, commit, modalSettings
     function urlFunc() {
         let url = `/api/git/${encodeURIComponent(project.name)}/${encodeURIComponent(repo.name)}/commits/${encodeURIComponent(commit.hash)}/diff`
 
-        if (repo.private) {
-            url += "?token=" + app.store.fileToken
-        }
+        // repositories no longer have a public/private distinction - every
+        // repository now requires readRepositories to view at all (see
+        // docs/features/project-roles-rbac.md §1), so a file token is
+        // always needed here
+        url += "?token=" + app.store.fileToken
 
         return app.pb.buildURL(url)
     }

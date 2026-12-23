@@ -4,8 +4,10 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
-// CreateFirstMaintainer creates the first maintainer when "installing" BugStage.
-// The maintainer will have the same email and password as the created superuser.
+// CreateFirstMaintainer creates the first user and grants them the global
+// Admin role when "installing" BugStage, so the instance isn't left with no
+// one able to create projects or assign roles. The user will have the same
+// email and password as the created superuser.
 func CreateFirstMaintainer(app core.App) {
 	app.OnRecordCreate(core.CollectionNameSuperusers).BindFunc(func(e *core.RecordEvent) error {
 		if e.Record.Email() == core.DefaultInstallerEmail {
@@ -35,7 +37,7 @@ func CreateFirstMaintainer(app core.App) {
 			}
 
 			// auto create the first user with the superuser's credential
-			// and assign them as maintainer
+			// and grant them the global Admin role
 			// ---
 			usersCollection, err := txApp.FindCachedCollectionByNameOrId("users")
 			if err != nil {
@@ -46,8 +48,11 @@ func CreateFirstMaintainer(app core.App) {
 			user.SetEmail(e.Record.Email())
 			user.SetVerified(e.Record.Verified())
 			user.SetRaw("password", e.Record.GetRaw("password"))
-			user.Set("maintainer", true)
-			return txApp.Save(user)
+			if err := txApp.Save(user); err != nil {
+				return err
+			}
+
+			return grantGlobalRole(txApp, user.Id, RoleAdmin)
 		})
 	})
 }

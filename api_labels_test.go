@@ -19,16 +19,15 @@ func TestLabelsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":3`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       3,
 			},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/labels/records",
 			Headers: map[string]string{
@@ -37,12 +36,11 @@ func TestLabelsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":3`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       3,
 			},
 		},
 		{
@@ -75,37 +73,25 @@ func TestLabelView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/labels/records/mxu0xhvxkpla1w7",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"mxu0xhvxkpla1w7"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			Name:            "guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/labels/records/mxu0xhvxkpla1w7",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/labels/records/mxu0xhvxkpla1w7",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"mxu0xhvxkpla1w7"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "maintainer",
@@ -189,10 +175,12 @@ func TestLabelCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "required validators",
+			// a missing project fails the permission rule before field
+			// validation runs - see api_categories_test.go's equivalent note.
+			Name:   "required validators (project supplied so the rule passes)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/labels/records",
-			Body:   strings.NewReader(`{}`),
+			Body:   strings.NewReader(`{"project":"kbsa9ch7hwyx0ck"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
@@ -200,7 +188,6 @@ func TestLabelCreate(t *testing.T) {
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
 				`"data":{`,
-				`"project":{"code":"validation_required"`,
 				`"name":{"code":"validation_required"`,
 				`"color":{"code":"validation_required"`,
 			},
@@ -214,6 +201,19 @@ func TestLabelCreate(t *testing.T) {
 				"OnRecordValidate":         1,
 				"OnRecordAfterCreateError": 1,
 			},
+		},
+		{
+			Name:   "missing project fails the permission rule",
+			Method: http.MethodPost,
+			URL:    "/api/collections/labels/records",
+			Body:   strings.NewReader(`{}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "unique name per project",

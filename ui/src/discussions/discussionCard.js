@@ -51,10 +51,6 @@ export function discussionCard(discussion, short = false) {
                         labels.push(t.span({ className: "label sm danger", textContent: "Closed" }))
                     }
 
-                    if (discussion.private) {
-                        labels.push(t.span({ className: "label sm info", textContent: "Private" }))
-                    }
-
                     return labels
                 },
             ),

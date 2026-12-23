@@ -23,14 +23,6 @@ func GeneratePublicKeyFingerprint(app core.App) {
 		}
 		e.Record.Set("fingerprint", fingerprint)
 
-		// ensure that the associated user is currently a maintainer
-		user, err := e.App.FindRecordById("users", e.Record.GetString("user"))
-		if err != nil || !user.GetBool("maintainer") {
-			return validation.Errors{
-				"user": validation.NewError("not_a_maintainer", "Only maintainers can have SSH keys."),
-			}
-		}
-
 		return e.Next()
 	}
 	app.OnRecordCreate("sshKeys").BindFunc(onSave)

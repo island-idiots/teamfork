@@ -53,15 +53,6 @@ export function repositoriesSidebar(propsArg = {}) {
                             },
                             t.i({ className: `ri-git-repository-${isActive ? "fill" : "line"}`, ariaHidden: true }),
                             t.span({ className: "txt" }, () => repo.name),
-                            () => {
-                                if (repo.private) {
-                                    return t.i({
-                                        ariaHidden: true,
-                                        className: "ri-git-repository-private-line txt-sm",
-                                        ariaLabel: app.attrs.tooltip("Private repository", "right"),
-                                    });
-                                }
-                            },
                         ),
                         () => {
                             if (!isActive) {
@@ -132,7 +123,7 @@ export function repositoriesSidebar(propsArg = {}) {
             }),
         ),
         () => {
-            if (!app.store.hasMaintainerAuth) {
+            if (!app.store.hasProjectPermission("manageRepositories")) {
                 return;
             }
 

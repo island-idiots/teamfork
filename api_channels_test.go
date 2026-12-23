@@ -5,10 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
+
+// channels follow the same readRepositories/manageRepositories split as
+// repositories (see api_repositories_test.go's header note) - the old
+// per-record `private` field on the parent repository is gone.
 
 func TestChannelsList(t *testing.T) {
 	t.Parallel()
@@ -21,19 +26,15 @@ func TestChannelsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-			},
-			NotExpectedContent: []string{
-				`"repository":"1ptsfv1ovsn3fmi"`, // private
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/channels/records",
 			Headers: map[string]string{
@@ -42,19 +43,15 @@ func TestChannelsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-			},
-			NotExpectedContent: []string{
-				`"repository":"1ptsfv1ovsn3fmi"`, // private
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "maintainer (has readRepositories on both projects)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/channels/records",
 			Headers: map[string]string{
@@ -64,7 +61,6 @@ func TestChannelsList(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"totalItems":6`,
-				`"repository":"1ptsfv1ovsn3fmi"`, // private
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
@@ -84,63 +80,48 @@ func TestChannelView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing channel of public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/channels/records/1yauy3teg485wjm",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"1yauy3teg485wjm"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing channel of private repository",
+			Name:            "guest",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/channels/records/w883bkk57g8dcdl",
+			URL:             "/api/collections/channels/records/1yauy3teg485wjm",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing channel of public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/channels/records/1yauy3teg485wjm",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"1yauy3teg485wjm"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user accessing channel of private repository",
+			// a custom manageRepositories-only role (the seeded Project
+			// Manager role now also has readRepositories - see
+			// docs/features/project-roles-rbac.md §6) is a member and can
+			// manage the repository's channel records, but still can't
+			// view them without readRepositories.
+			Name:   "manageRepositories-only role without readRepositories",
 			Method: http.MethodGet,
-			URL:    "/api/collections/channels/records/w883bkk57g8dcdl",
+			URL:    "/api/collections/channels/records/1yauy3teg485wjm",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "maintainer accessing channel of public repository",
+			Name:   "maintainer",
 			Method: http.MethodGet,
 			URL:    "/api/collections/channels/records/1yauy3teg485wjm",
 			Headers: map[string]string{
@@ -150,24 +131,6 @@ func TestChannelView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"1yauy3teg485wjm"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:   "maintainer accessing channel of private repository",
-			Method: http.MethodGet,
-			URL:    "/api/collections/channels/records/w883bkk57g8dcdl",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
-			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"w883bkk57g8dcdl"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -187,7 +150,7 @@ func TestChannelCreate(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest creating channel in public repository",
+			Name:            "guest",
 			Method:          http.MethodPost,
 			URL:             "/api/collections/channels/records",
 			Body:            strings.NewReader(`{"name":"test_new","repository":"dl5gidqxfdkqyhg"}`),
@@ -197,7 +160,7 @@ func TestChannelCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user creating channel in public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/channels/records",
 			Body:   strings.NewReader(`{"name":"test_new","repository":"dl5gidqxfdkqyhg"}`),
@@ -210,7 +173,25 @@ func TestChannelCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer creating channel in public repository",
+			// bare Maintainer (readRepositories/writeRepositories) cannot
+			// manage channel records.
+			Name:   "bare Maintainer role cannot manage channels",
+			Method: http.MethodPost,
+			URL:    "/api/collections/channels/records",
+			Body:   strings.NewReader(`{"name":"test_new","repository":"dl5gidqxfdkqyhg"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMaintainer)
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "maintainer creating channel",
 			Method: http.MethodPost,
 			URL:    "/api/collections/channels/records",
 			Body:   strings.NewReader(`{"name":"test_new","repository":"dl5gidqxfdkqyhg"}`),
@@ -238,18 +219,23 @@ func TestChannelCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer creating channel in private repository",
+			// a custom manageRepositories-only role CAN create a channel in
+			// a repository it can't itself read.
+			Name:   "manageRepositories-only role (no read/write)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/channels/records",
-			Body:   strings.NewReader(`{"name":"test_new","repository":"1ptsfv1ovsn3fmi"}`),
+			Body:   strings.NewReader(`{"name":"test_new2","repository":"dl5gidqxfdkqyhg"}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"repository":"1ptsfv1ovsn3fmi"`,
-				`"name":"test_new"`,
+				`"repository":"dl5gidqxfdkqyhg"`,
+				`"name":"test_new2"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                          0,
@@ -266,10 +252,10 @@ func TestChannelCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "required validators",
+			Name:   "required validators (repository supplied so the rule passes)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/channels/records",
-			Body:   strings.NewReader(`{}`),
+			Body:   strings.NewReader(`{"repository":"dl5gidqxfdkqyhg"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
@@ -277,7 +263,6 @@ func TestChannelCreate(t *testing.T) {
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
 				`"data":{`,
-				`"repository":{"code":"validation_required"`,
 				`"name":{"code":"validation_required"`,
 			},
 			ExpectedEvents: map[string]int{
@@ -290,6 +275,19 @@ func TestChannelCreate(t *testing.T) {
 				"OnRecordValidate":         1,
 				"OnRecordAfterCreateError": 1,
 			},
+		},
+		{
+			Name:   "missing repository fails the permission rule",
+			Method: http.MethodPost,
+			URL:    "/api/collections/channels/records",
+			Body:   strings.NewReader(`{}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "invalid name format",
@@ -356,7 +354,7 @@ func TestChannelUpdate(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest updating channel in public repository",
+			Name:            "guest",
 			Method:          http.MethodPatch,
 			URL:             "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			Body:            strings.NewReader(`{"name":"updated"}`),
@@ -366,18 +364,7 @@ func TestChannelUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest updating channel in private repository",
-			Method:          http.MethodPatch,
-			URL:             "/api/collections/channels/records/glm6d4wzeiltr1i",
-			Body:            strings.NewReader(`{"name":"updated"}`),
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user updating channel in public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			Body:   strings.NewReader(`{"name":"updated"}`),
@@ -390,21 +377,7 @@ func TestChannelUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user updating channel in private repository",
-			Method: http.MethodPatch,
-			URL:    "/api/collections/channels/records/glm6d4wzeiltr1i",
-			Body:   strings.NewReader(`{"name":"updated"}`),
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "maintainer updating channel in public repository",
+			Name:   "maintainer updating channel",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			Body:   strings.NewReader(`{"name":"updated"}`),
@@ -432,7 +405,7 @@ func TestChannelUpdate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer updating channel in private repository",
+			Name:   "maintainer updating another channel",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/channels/records/glm6d4wzeiltr1i",
 			Body:   strings.NewReader(`{"name":"updated"}`),
@@ -494,7 +467,7 @@ func TestChannelDelete(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest deleting non-default channel of public repository",
+			Name:            "guest deleting non-default channel",
 			Method:          http.MethodDelete,
 			URL:             "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			TestAppFactory:  setupTestApp,
@@ -503,17 +476,7 @@ func TestChannelDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest deleting non-default channel of private repository",
-			Method:          http.MethodDelete,
-			URL:             "/api/collections/channels/records/glm6d4wzeiltr1i",
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user deleting non-default channel of public repository",
+			Name:   "regular user deleting non-default channel (no role on this project)",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			Headers: map[string]string{
@@ -525,20 +488,7 @@ func TestChannelDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user deleting non-default channel of private repository",
-			Method: http.MethodDelete,
-			URL:    "/api/collections/channels/records/glm6d4wzeiltr1i",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "maintainer deleting non-default channel of public repository",
+			Name:   "maintainer deleting non-default channel (reassigns releases to the default channel)",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/channels/records/ffuk5t9pgwx66fj",
 			Headers: map[string]string{
@@ -599,7 +549,7 @@ func TestChannelDelete(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer deleting non-default channel of private repository",
+			Name:   "maintainer deleting another non-default channel",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/channels/records/glm6d4wzeiltr1i",
 			Headers: map[string]string{

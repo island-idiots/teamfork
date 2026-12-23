@@ -300,23 +300,12 @@ window.app.components.discussionForm = function(propsArg = {}) {
             () => {
                 // create
                 if (!local.discussion.id) {
+                    // the "Private" toggle was removed along with
+                    // discussions.private - visibility is now purely a
+                    // function of project membership (see
+                    // docs/features/project-roles-rbac.md §1)
                     return t.footer(
                         { className: "discussion-form-footer" },
-                        t.div(
-                            { className: "field inline private-toggle" },
-                            t.input({
-                                id: uniqueId + ".private",
-                                type: "checkbox",
-                                className: "switch",
-                                name: () => local.fieldNamePrefix + "private",
-                                checked: () => local.discussion.private,
-                                onchange: (e) => local.discussion.private = e.target.checked,
-                            }),
-                            t.label(
-                                { htmlFor: uniqueId + ".private" },
-                                "Private (only maintainers will be able to read)",
-                            ),
-                        ),
                         t.button(
                             {
                                 type: "submit",

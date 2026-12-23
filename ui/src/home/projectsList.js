@@ -27,7 +27,12 @@ export function projectsList(propsArg = {}) {
             });
         },
         get canReorderProjects() {
-            return !data.search && app.store.hasMaintainerAuth;
+            // reordering writes home.orderedProjects, and home.UpdateRule is
+            // now superuser-only (see docs/features/project-roles-rbac.md
+            // §8) - no role permission covers it anymore, so this is
+            // unreachable for every regular app user until/unless that gets
+            // a dedicated UI story.
+            return false;
         },
     });
 
@@ -140,7 +145,7 @@ export function projectsList(propsArg = {}) {
                 ),
             ),
             () => {
-                if (!app.store.hasMaintainerAuth) {
+                if (!app.store.hasGlobalPermission("manageProjects")) {
                     return;
                 }
 

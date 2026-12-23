@@ -21,8 +21,8 @@ window.app.modals.openGithubImport = function(project, modalSettings = {
     // ---
     onimport: null, // function(repository) {},
 }) {
-    if (!app.store.hasMaintainerAuth) {
-        console.warn("[openGithubImport] need to be authenticated maintainer to use this method");
+    if (!app.store.hasProjectPermission("manageRepositories", project?.id)) {
+        console.warn("[openGithubImport] need manageRepositories on the project to use this method");
         return;
     }
 
@@ -58,7 +58,10 @@ function githubImportModal(project, modalSettings) {
 
         try {
             const [installation, existing] = await Promise.all([
-                app.pb.send("/api/github/installation", { requestKey: "githubImport:status" }),
+                app.pb.send("/api/github/installation", {
+                    requestKey: "githubImport:status",
+                    query: { project: project.id },
+                }),
                 app.pb.collection("repositories").getFullList({
                     filter: app.pb.filter("project={:id}", { id: project.id }),
                     requestKey: "githubImport:existing",
@@ -85,6 +88,7 @@ function githubImportModal(project, modalSettings) {
         try {
             data.available = await app.pb.send("/api/github/repositories/available", {
                 requestKey: "githubImport:available",
+                query: { project: project.id },
             });
         } catch (err) {
             if (!err?.isAbort) {
@@ -101,7 +105,10 @@ function githubImportModal(project, modalSettings) {
         data.isValidating = true;
 
         try {
-            data.installation = await app.pb.send("/api/github/installation/validate", { method: "POST" });
+            data.installation = await app.pb.send("/api/github/installation/validate", {
+                method: "POST",
+                query: { project: project.id },
+            });
 
             if (data.isConnected) {
                 await loadAvailable();
@@ -131,7 +138,6 @@ function githubImportModal(project, modalSettings) {
             let created = await app.pb.collection("repositories").create({
                 project:             project.id,
                 name:                name,
-                private:             !!repo.private,
                 githubFullName:      repo.full_name,
                 githubDefaultBranch: repo.default_branch,
                 importStatus:        "importing",
