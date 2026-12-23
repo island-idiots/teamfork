@@ -1,4 +1,4 @@
-package bugstage
+package teamfork
 
 import (
 	"database/sql"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"github.com/TrenholmeC/teamfork/hooks"
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"

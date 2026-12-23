@@ -1,8 +1,8 @@
 window.app = window.app || {};
 window.app.components = window.app.components || {};
 
-const unsavedReplyCacheKey = "bugstageUnsavedReply";
-const unsavedCommentCacheKey = "bugstageUnsavedComment";
+const unsavedReplyCacheKey = "teamforkUnsavedReply";
+const unsavedCommentCacheKey = "teamforkUnsavedComment";
 
 // note: expect a comment object populated with its minimal required props
 /**

@@ -26,7 +26,7 @@ export function repositoryExplorer(propsArg = {}) {
         onrevchange: function (newRev) {},
         // ---
         get skeletonCounterKey() {
-            return `bugstageTreeCounter${props.repository.id}:`
+            return `teamforkTreeCounter${props.repository.id}:`
         },
     });
 
@@ -114,7 +114,7 @@ export function repositoryExplorer(propsArg = {}) {
 
     // refresh the tree when the viewed repository's record changes (e.g. a
     // GitHub mirror sync just landed new commits) - content changes don't
-    // otherwise have any signal since they aren't BugStage records
+    // otherwise have any signal since they aren't TeamFork records
     function onRepositoriesRealtime(e) {
         if (e.detail?.action != "delete" && e.detail?.record?.id == props.repository?.id) {
             loadTree();

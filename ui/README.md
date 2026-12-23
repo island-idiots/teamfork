@@ -1,10 +1,10 @@
-BugStage SPA
+TeamFork SPA
 ======================================================================
 
-This is the BugStage Single-page application (built with Shablon and Vite).
+This is the TeamFork Single-page application (built with Shablon and Vite).
 
 Although it could be used independently, it is intended to be embedded and extended
-as part of the BugStage app executable (hence the `dist` directory and `embed.go` file).
+as part of the TeamFork app executable (hence the `dist` directory and `embed.go` file).
 
 > [!WARNING]
 > The UI kit and extension APIs remains deliberately undocumented for the time being until a stable PocketBase release is published ([#7612](https://ganigeorgiev.com/pocketbase/discussions/7612)).

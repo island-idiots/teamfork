@@ -1,6 +1,6 @@
 version: 2
 
-project_name: bugstage
+project_name: teamfork
 
 dist: .builds
 
@@ -12,7 +12,7 @@ before:
 builds:
   - id: build_noncgo
     main: ./base
-    binary: bugstage
+    binary: teamfork
     ldflags:
       - -s -w -X ganigeorgiev.com/pocketbase/pocketbase.Version={{ .Version }}
     env:

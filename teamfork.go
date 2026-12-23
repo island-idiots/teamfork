@@ -1,4 +1,4 @@
-package bugstage
+package teamfork
 
 import (
 	"strings"
@@ -8,12 +8,12 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 
-	"ganigeorgiev.com/bugstage/bugstage/hooks"
-	_ "ganigeorgiev.com/bugstage/bugstage/migrations"
-	"ganigeorgiev.com/bugstage/bugstage/ui"
+	"github.com/TrenholmeC/teamfork/hooks"
+	_ "github.com/TrenholmeC/teamfork/migrations"
+	"github.com/TrenholmeC/teamfork/ui"
 )
 
-// New creates a new BugStage app instace with the default configur (see [pocketbase.New()]).
+// New creates a new TeamFork app instace with the default configur (see [pocketbase.New()]).
 func New() *pocketbase.PocketBase {
 	app := pocketbase.New()
 
@@ -22,7 +22,7 @@ func New() *pocketbase.PocketBase {
 	return app
 }
 
-// NewWithConfig creates a new BugStage app instace with the provided config (see [pocketbase.NewWithConfig()]).
+// NewWithConfig creates a new TeamFork app instace with the provided config (see [pocketbase.NewWithConfig()]).
 func NewWithConfig(config pocketbase.Config) *pocketbase.PocketBase {
 	app := pocketbase.NewWithConfig(config)
 

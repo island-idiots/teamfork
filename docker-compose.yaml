@@ -1,5 +1,5 @@
 services:
-  bugstage:
+  teamfork:
     build: .
     restart: unless-stopped
     ports:
@@ -8,6 +8,6 @@ services:
     volumes:
       - ./bs_data:/data
     environment:
-      - BUGSTAGE_GITHUB_APP_ID
-      - BUGSTAGE_GITHUB_APP_PRIVATE_KEY
-      - BUGSTAGE_GITHUB_INSTALLATION_ID
+      - TEAMFORK_GITHUB_APP_ID
+      - TEAMFORK_GITHUB_APP_PRIVATE_KEY
+      - TEAMFORK_GITHUB_INSTALLATION_ID

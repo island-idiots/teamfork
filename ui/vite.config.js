@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
-    envPrefix: "BUGSTAGE",
+    envPrefix: "TEAMFORK",
     resolve: {
         alias: {
             "@": import.meta.dirname + "/src",

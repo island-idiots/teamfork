@@ -7,7 +7,7 @@ import (
 )
 
 // adds what's needed to mirror repositories from a single GitHub org into
-// BugStage projects via a single, instance-wide GitHub App. The App itself
+// TeamFork projects via a single, instance-wide GitHub App. The App itself
 // and the org installation it connects to are plain instance env vars (see
 // hooks/githubApp.go) - nothing about the connection lives in the database,
 // only the resulting per-repo import state:

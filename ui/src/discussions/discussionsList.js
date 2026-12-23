@@ -19,7 +19,7 @@ const defaultSearchParams = {
     expr:     "",
 };
 
-const SKELETON_COUNTER_KEY = "bugstageLastCounter:";
+const SKELETON_COUNTER_KEY = "teamforkLastCounter:";
 
 export function discussionsList(propsArg = {}) {
     const uniqueId = "discussionsList" + app.utils.randomString();

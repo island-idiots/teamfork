@@ -20,15 +20,15 @@ const githubAPIBaseURL = "https://api.github.com"
 // Nothing about this connection is persisted to the database - see
 // docs/features/github-org-repo-mirroring.md §6.1.
 func githubAppID() string {
-	return os.Getenv("BUGSTAGE_GITHUB_APP_ID")
+	return os.Getenv("TEAMFORK_GITHUB_APP_ID")
 }
 
 func githubAppPrivateKey() string {
-	return os.Getenv("BUGSTAGE_GITHUB_APP_PRIVATE_KEY")
+	return os.Getenv("TEAMFORK_GITHUB_APP_PRIVATE_KEY")
 }
 
 func githubInstallationID() string {
-	return os.Getenv("BUGSTAGE_GITHUB_INSTALLATION_ID")
+	return os.Getenv("TEAMFORK_GITHUB_INSTALLATION_ID")
 }
 
 // githubAppConfigured reports whether the instance has GitHub App
@@ -54,12 +54,12 @@ var githubHTTPClient = &http.Client{Timeout: 30 * time.Second}
 func newGithubAppJWT() (string, error) {
 	appID := githubAppID()
 	if appID == "" {
-		return "", fmt.Errorf("BUGSTAGE_GITHUB_APP_ID is not configured")
+		return "", fmt.Errorf("TEAMFORK_GITHUB_APP_ID is not configured")
 	}
 
 	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(githubAppPrivateKey()))
 	if err != nil {
-		return "", fmt.Errorf("failed to parse BUGSTAGE_GITHUB_APP_PRIVATE_KEY: %w", err)
+		return "", fmt.Errorf("failed to parse TEAMFORK_GITHUB_APP_PRIVATE_KEY: %w", err)
 	}
 
 	now := time.Now()

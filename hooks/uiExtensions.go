@@ -8,15 +8,15 @@ import (
 	"log/slog"
 	"os"
 
-	"ganigeorgiev.com/bugstage/bugstage/ui"
+	"github.com/TrenholmeC/teamfork/ui"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 )
 
-const ExtraUIExtensionsKey = "bugstageUIExtensions"
+const ExtraUIExtensionsKey = "teamforkUIExtensions"
 
-// UIExtensions registers the BugStage UI extensions routes to the ServeEvent.Router.
+// UIExtensions registers the TeamFork UI extensions routes to the ServeEvent.Router.
 // This is pretty much the same as the builtin PocketBase UI extension bindings.
 func UIExtensions(app core.App) {
 	if ui.DistDirFS == nil {
@@ -28,7 +28,7 @@ func UIExtensions(app core.App) {
 		Func: func(se *core.ServeEvent) error {
 			extensions, ok := se.Extra[ExtraUIExtensionsKey].([]core.UIExtension)
 			if !ok && se.Extra[ExtraUIExtensionsKey] != nil {
-				se.App.Logger().Warn("[BugStage UI extensions] core/ServeEvent.Extra extensions value is not []core.UIExtension")
+				se.App.Logger().Warn("[TeamFork UI extensions] core/ServeEvent.Extra extensions value is not []core.UIExtension")
 			}
 
 			uiGroup := se.Router.Group("/@extensions")
@@ -71,7 +71,7 @@ func copyExtensionMainjs(buf *bytes.Buffer, ext core.UIExtension) error {
 			return nil // nothing to copy
 		}
 
-		return fmt.Errorf("[BugStage UI extension %q] main.js open error: %w", ext.Name, err)
+		return fmt.Errorf("[TeamFork UI extension %q] main.js open error: %w", ext.Name, err)
 	}
 	defer f.Close()
 
@@ -81,7 +81,7 @@ func copyExtensionMainjs(buf *bytes.Buffer, ext core.UIExtension) error {
 
 	_, err = io.Copy(buf, f)
 	if err != nil {
-		return fmt.Errorf("[BugStage UI extension %q] main.js copy error: %w", ext.Name, err)
+		return fmt.Errorf("[TeamFork UI extension %q] main.js copy error: %w", ext.Name, err)
 	}
 
 	_, _ = buf.WriteString("})();")

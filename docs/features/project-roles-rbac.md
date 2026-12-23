@@ -34,7 +34,7 @@ Per-project roles form a small ladder (§6): **Member** < **Maintainer** < **Pro
 | `name` | text, required, unique | e.g. "Maintainer", "Project Manager", "Admin" |
 | `readRepositories` | bool | view/browse `repositories`/`channels`/`releases` content within a project this role is held on — file tree, commits, releases, and read-only git clone/fetch. This is the one place read access is *not* implied by plain project membership (§5) — everything else (discussions, project metadata) still is |
 | `writeRepositories` | bool | git push access (write code) to any repository in a project this role is held on |
-| `manageRepositories` | bool | create/rename/delete `repositories`/`channels`/`releases` *records themselves* and their settings (including GitHub-mirror import/sync configuration) within a project this role is held on — the BugStage-metadata layer, distinct from actually reading or pushing content |
+| `manageRepositories` | bool | create/rename/delete `repositories`/`channels`/`releases` *records themselves* and their settings (including GitHub-mirror import/sync configuration) within a project this role is held on — the TeamFork-metadata layer, distinct from actually reading or pushing content |
 | `manageDiscussions` | bool | create/update/delete `categories`, `labels`; moderate (lock/pin/delete-others/edit-others) `discussions`/`comments`, within a project this role is held on |
 | `manageMembers` | bool | create/update/delete `projectRoles` rows for a project this role is held on (grant/revoke access) |
 | `manageProjectSettings` | bool | update/delete *that specific* `projects` record, and manage its `links`, when this role is held on that project |
