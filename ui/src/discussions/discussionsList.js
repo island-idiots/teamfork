@@ -323,7 +323,7 @@ export function discussionsList(propsArg = {}) {
                 () => {
                     // all categories are locked
                     if (
-                        !app.store.hasMaintainerAuth &&
+                        !app.store.hasProjectPermission("manageDiscussions") &&
                         !app.store.activeProjectCategories.find((c) => !c.locked)
                     ) {
                         return;

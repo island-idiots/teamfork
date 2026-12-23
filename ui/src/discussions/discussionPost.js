@@ -39,11 +39,12 @@ export function discussionPost(discussion) {
                         () => author?.username || discussion.author,
                     ),
                     () => {
-                        if (!author?.maintainer) {
+                        const roleLabel = app.utils.authorRoleLabel(author);
+                        if (!roleLabel) {
                             return;
                         }
 
-                        return t.span({ className: "label sm", textContent: "Maintainer" });
+                        return t.span({ className: "label sm", textContent: roleLabel });
                     },
                 )
             },
@@ -81,7 +82,7 @@ export function discussionPost(discussion) {
             // options
             () => {
                 if (
-                    !app.store.hasMaintainerAuth &&
+                    !app.store.hasProjectPermission("manageDiscussions") &&
                     (discussion.locked || app.store.user?.id != discussion.author)
                 ) {
                     return;
@@ -154,8 +155,13 @@ export function discussionPost(discussion) {
                                         title: () => "Preview " + filename,
                                         onclick: () => {
                                             app.modals.openFilePreview(() => {
+                                                // discussions no longer have a public/private
+                                                // distinction - every discussion now requires
+                                                // project membership to view at all (see
+                                                // docs/features/project-roles-rbac.md §1), so a
+                                                // file token is always needed here
                                                 return app.pb.files.getURL(discussion, filename, {
-                                                    token: discussion.private ? app.store.fileToken : undefined,
+                                                    token: app.store.fileToken,
                                                 });
                                             });
                                         },

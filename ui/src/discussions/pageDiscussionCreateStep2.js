@@ -25,9 +25,6 @@ export function pageDiscussionCreateStep2(route) {
                 data.discussionTemplate.content  = data.category.template || "";
                 data.discussionTemplate.category = data.category.id;
                 data.discussionTemplate.author   = app.store.user.id;
-
-                const privateQuery = route.query?.private?.[0]
-                data.discussionTemplate.private = privateQuery == "true" || privateQuery == "1";
             },
         },
         app.components.activeProjectHeader(),

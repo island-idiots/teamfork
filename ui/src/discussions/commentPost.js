@@ -135,11 +135,12 @@ function commentElem(comment) {
                     () => local.author?.username || comment.author,
                 ),
                 () => {
-                    if (!local.author?.maintainer) {
+                    const roleLabel = app.utils.authorRoleLabel(local.author);
+                    if (!roleLabel) {
                         return;
                     }
 
-                    return t.span({ className: "label sm", textContent: "Maintainer" });
+                    return t.span({ className: "label sm", textContent: roleLabel });
                 },
             ),
             // date
@@ -180,7 +181,7 @@ function commentElem(comment) {
                 () => {
                     const canPin = !comment.minimized &&
                         app.store.user?.id &&
-                        (app.store.hasMaintainerAuth || (!pageData.discussion?.locked && pageData.discussion?.author == app.store.user.id)) &&
+                        (app.store.hasProjectPermission("manageDiscussions") || (!pageData.discussion?.locked && pageData.discussion?.author == app.store.user.id)) &&
                         (!pageData.discussion?.pinnedComment || pageData.discussion.pinnedComment == comment.id);
                     if (canPin) {
                         return pinCommentBtn(comment);
@@ -234,7 +235,7 @@ function commentElem(comment) {
                     ),
                     () => {
                         if (
-                            !app.store.hasMaintainerAuth &&
+                            !app.store.hasProjectPermission("manageDiscussions") &&
                             (pageData.discussion?.locked || app.store.user?.id != comment.author)
                         ) {
                             return;
@@ -255,7 +256,7 @@ function commentElem(comment) {
                         );
                     },
                     () => {
-                        if (!app.store.hasMaintainerAuth) {
+                        if (!app.store.hasProjectPermission("manageDiscussions")) {
                             return;
                         }
 
@@ -304,8 +305,13 @@ function commentElem(comment) {
                                         title: () => "Preview " + filename,
                                         onclick: () => {
                                             app.modals.openFilePreview(() => {
+                                                // discussions no longer have a public/private
+                                                // distinction - every discussion now requires
+                                                // project membership to view at all (see
+                                                // docs/features/project-roles-rbac.md §1), so a
+                                                // file token is always needed here
                                                 return app.pb.files.getURL(comment, filename, {
-                                                    token: pageData.discussion?.private ? app.store.fileToken : undefined,
+                                                    token: app.store.fileToken,
                                                 })
                                             });
                                         },
@@ -345,7 +351,7 @@ function commentElem(comment) {
                         // for now show the reply form only for top-level comment
                         comment.replyTo ||
                         // hide for locked discussions
-                        (!app.store.hasMaintainerAuth && pageData.discussion?.locked)
+                        (!app.store.hasProjectPermission("manageDiscussions") && pageData.discussion?.locked)
                     ) {
                         return;
                     }

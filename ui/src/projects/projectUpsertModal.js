@@ -296,7 +296,10 @@ function projectUpsertModal(idOrProject, modalSettings) {
                     },
                 ),
                 () => {
-                    if (modalData.isNew) {
+                    if (
+                        modalData.isNew ||
+                        (!app.store.hasProjectPermission("manageProjectSettings") && !app.store.hasGlobalPermission("manageProjects"))
+                    ) {
                         return;
                     }
 

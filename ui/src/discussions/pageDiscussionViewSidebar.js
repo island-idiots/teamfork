@@ -38,7 +38,7 @@ export function pageDiscussionViewSidebar() {
                 { className: "menu-title" },
                 t.span({ className: "txt" }, "Category"),
                 () => {
-                    if (app.store.hasMaintainerAuth) {
+                    if (app.store.hasProjectPermission("manageDiscussions")) {
                         return categoryChangeBtn(pageData.discussion);
                     }
                 },
@@ -58,14 +58,14 @@ export function pageDiscussionViewSidebar() {
         ),
         t.nav(
             {
-                hidden: () => !app.store.activeProjectLabels.length || (!app.store.hasMaintainerAuth && !pageData.discussion?.labels.length),
+                hidden: () => !app.store.activeProjectLabels.length || (!app.store.hasProjectPermission("manageDiscussions") && !pageData.discussion?.labels.length),
                 className: "sidebar-menu secondary sidebar-menu-labels",
             },
             t.h6(
                 { className: "menu-title" },
                 t.span({ className: "txt" }, "Labels"),
                 () => {
-                    if (app.store.hasMaintainerAuth) {
+                    if (app.store.hasProjectPermission("manageDiscussions")) {
                         return labelsChangeBtn(pageData.discussion);
                     }
                 },
@@ -105,13 +105,13 @@ export function pageDiscussionViewSidebar() {
                     }
                 },
                 () => {
-                    if (app.store.hasMaintainerAuth) {
+                    if (app.store.hasProjectPermission("manageDiscussions")) {
                         return pinDiscussionBtn(pageData.discussion);
                     }
                 },
                 () => {
                     if (
-                        !app.store.hasMaintainerAuth
+                        !app.store.hasProjectPermission("manageDiscussions")
                         && app.store.user?.id != pageData.discussion?.author
                     ) {
                         return;
@@ -121,7 +121,7 @@ export function pageDiscussionViewSidebar() {
                         { className: "btns full-width m-t-5" },
                         () => closeDiscussionBtn(pageData.discussion),
                         () => {
-                            if (!app.store.hasMaintainerAuth) {
+                            if (!app.store.hasProjectPermission("manageDiscussions")) {
                                 return;
                             }
 
@@ -153,7 +153,6 @@ export function pageDiscussionViewSidebar() {
                                         popover: "auto",
                                     },
                                     () => lockDiscussionBtn(pageData.discussion),
-                                    () => privateDiscussionBtn(pageData.discussion),
                                     t.hr(),
                                     () => deleteDiscussionBtn(pageData.discussion),
                                 ),
@@ -342,92 +341,9 @@ function labelsChangeBtn(discussion) {
     ];
 }
 
-function privateDiscussionBtn(discussion) {
-    const data = store({
-        isSaving: false,
-    });
-
-    async function togglePrivate() {
-        data.isSaving = true;
-
-        try {
-            const updated = await app.pb.collection("discussions").update(discussion.id, {
-                private: !discussion.private,
-            }, {
-                requestKey: "togglePrivate",
-                expand: app.utils.defaultDiscussionExpand,
-            });
-
-            Object.assign(discussion, updated);
-
-            app.toasts.success(
-                `Changed discussion #${app.utils.partialId(discussion.id)} visibility to ${updated.private ? "private" : "public"}.`,
-                { key: "togglePrivate" },
-            );
-
-            data.isSaving = false;
-        } catch (err) {
-            if (!err.isAbort) {
-                data.isSaving = false;
-                app.checkApiError(err);
-            }
-        }
-    }
-
-    function confirmTogglePrivate() {
-        // outside the reactive function to avoid unwanted updates while closing
-        const isPrivate = !!discussion.private;
-        const newVisibility = isPrivate ? "public" : "private";
-
-        app.modals.confirm(
-            t.div(
-                { className: "txt-center" },
-                t.h5(null, `Do you really want to change the discussion visibility to ${newVisibility}?`),
-                () => {
-                    if (isPrivate) {
-                        return t.p(
-                            { className: "txt-bold" },
-                            "Note that everyone will be able to access the discussion.",
-                        );
-                    }
-
-                    return t.p(
-                        { className: "txt-bold" },
-                        "Note that only maintainers and the discussion's author will be able to access it.",
-                    );
-                },
-            ),
-            () => togglePrivate(),
-            null,
-            { yesButton: `Change to ${newVisibility}` },
-        );
-    }
-
-    return t.button(
-        {
-            type: "button",
-            className: "dropdown-item",
-            disabled: () => data.isSaving,
-            onclick: (e) => {
-                e.target.closest(".dropdown")?.hidePopover();
-                confirmTogglePrivate();
-            },
-        },
-        () => {
-            if (discussion.private) {
-                return [
-                    t.i({ className: "ri-global-line", ariaHidden: true }),
-                    t.span({ className: "txt" }, "Change to public"),
-                ];
-            }
-
-            return [
-                t.i({ className: "ri-shield-user-line", ariaHidden: true }),
-                t.span({ className: "txt" }, "Change to private"),
-            ];
-        },
-    );
-}
+// the discussion visibility toggle was removed along with
+// discussions.private - visibility is now purely a function of project
+// membership (see docs/features/project-roles-rbac.md §1)
 
 function lockDiscussionBtn(discussion) {
     const data = store({

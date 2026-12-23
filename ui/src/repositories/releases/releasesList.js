@@ -261,7 +261,7 @@ export function releasesList(propsArg) {
                 ),
             ),
             () => {
-                if (!app.store.hasMaintainerAuth) {
+                if (!app.store.hasProjectPermission("manageRepositories")) {
                     return t.a(
                         {
                             href: () => {
@@ -421,7 +421,7 @@ export function releasesList(propsArg) {
                                     t.span({ className: "txt" }, "Code source"),
                                 ),
                                 () => {
-                                    if (!app.store.hasMaintainerAuth) {
+                                    if (!app.store.hasProjectPermission("manageRepositories")) {
                                         return;
                                     }
 
@@ -495,9 +495,12 @@ export function releasesList(propsArg) {
                                                         encodeURIComponent(filename),
                                                     ].join("/"));
 
-                                                    if (props.repository.private || release.draft) {
-                                                        url += `?token=${encodeURIComponent(app.store.fileToken)}`;
-                                                    }
+                                                    // repositories no longer have a public/private
+                                                    // distinction - every repository now requires
+                                                    // readRepositories to view at all (see
+                                                    // docs/features/project-roles-rbac.md §1), so a
+                                                    // file token is always needed here
+                                                    url += `?token=${encodeURIComponent(app.store.fileToken)}`;
 
                                                     return url;
                                                 },

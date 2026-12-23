@@ -22,10 +22,13 @@ window.app.modals.openHomeSettings = function(modalSettings = {
     // model specific events
     onsave: null, // function(newSettings) {},
 }) {
-    if (!app.store.hasMaintainerAuth) {
-        console.warn("[openHomeSettings] need to be authenticated maintainer to use this method");
-        return;
-    }
+    // home.UpdateRule is now superuser-only (see
+    // docs/features/project-roles-rbac.md §8) - no role permission covers
+    // it, and the app UI never authenticates as an actual PocketBase
+    // superuser, so this is unreachable until/unless there's a dedicated
+    // UI story for it.
+    console.warn("[openHomeSettings] editing the home intro now requires superuser auth, which this app UI never holds");
+    return;
 
     app.store.errors = null; // reset
 

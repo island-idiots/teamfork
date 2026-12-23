@@ -37,13 +37,14 @@ function userSettingsModal(modalSettings) {
 
     let modal;
 
+    // sshKeys.createRule dropped its maintainer gate entirely (see
+    // docs/features/project-roles-rbac.md §8) - any authenticated user can
+    // register their own key now, so this tab is no longer permission-gated.
     const tabs = {
         "Profile": profileTab,
         "Notifications": notificationsTab,
+        "SSH keys": sshKeysTab,
     };
-    if (app.store.hasMaintainerAuth) {
-        tabs["SSH keys"] = sshKeysTab;
-    }
 
     const modalData = store({
         isLoading: true,
