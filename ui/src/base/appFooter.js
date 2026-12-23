@@ -48,6 +48,25 @@ export function appFooter() {
             // role permission covers user moderation anymore, so this was
             // unreachable for every regular app user. Re-add once/if there's
             // a dedicated UI story for it.
+
+            // global roles btn
+            () => {
+                if (!app.store.hasGlobalPermission("grantGlobalRoles")) {
+                    return;
+                }
+
+                return t.button(
+                    {
+                        type: "button",
+                        className: "list-item handle",
+                        onclick: () => {
+                            app.modals.openGlobalRoles();
+                        },
+                    },
+                    t.i({ className: "ri-shield-user-line", ariaHidden: true }),
+                    t.span({ className: "txt" }, "Global roles"),
+                );
+            },
         ),
         t.nav(
             { className: "links-list credits" },

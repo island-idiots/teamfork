@@ -84,6 +84,29 @@ window.app.components.activeProjectHeader = function() {
                         t.i({ className: "ri-settings-4-line", ariaHidden: true }),
                     );
                 },
+                () => {
+                    // independent of manageProjectSettings since a global
+                    // assignProjectManagers-only grant can manage members
+                    // without otherwise managing this project's settings
+                    if (
+                        !app.store.hasProjectPermission("manageMembers")
+                        && !app.store.hasGlobalPermission("assignProjectManagers")
+                    ) {
+                        return;
+                    }
+
+                    return t.button(
+                        {
+                            type: "button",
+                            className: "header-btn secondary project-members-btn",
+                            ariaLabel: app.attrs.tooltip("Manage members", "right"),
+                            onclick: () => {
+                                app.modals.openProjectMembers(app.store.activeProject);
+                            },
+                        },
+                        t.i({ className: "ri-group-line", ariaHidden: true }),
+                    );
+                },
                 t.div({ className: "flex-fill" }),
                 () => projectMenu(),
                 () => window.app.components.authButton(),
