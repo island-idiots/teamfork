@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
@@ -224,7 +225,7 @@ func TestDiscussionWatcherCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular4@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular4@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"discussion":"kbsa9ch7hwyx0ck-5"`,
@@ -314,31 +315,20 @@ func TestDiscussionWatcherCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "required validators",
+			// a missing discussion fails the membership permission rule
+			// before field validation runs - see api_categories_test.go's
+			// equivalent note.
+			Name:   "missing discussion fails the permission rule",
 			Method: http.MethodPost,
 			URL:    "/api/collections/discussionWatchers/records",
 			Body:   strings.NewReader(`{"user":"i9yke304hd7b1z1"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test2@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 400,
-			ExpectedContent: []string{
-				`"discussion":{"code":"validation_required"`,
-			},
-			NotExpectedContent: []string{
-				`"active"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                        0,
-				"OnRecordCreateRequest":    1,
-				"OnModelCreate":            1,
-				"OnModelValidate":          1,
-				"OnModelAfterCreateError":  1,
-				"OnRecordCreate":           1,
-				"OnRecordValidate":         1,
-				"OnRecordAfterCreateError": 1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "unique state per user and discussion",

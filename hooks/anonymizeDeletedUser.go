@@ -22,11 +22,15 @@ func AnonymizeDeletedUser(app core.App) {
 				return e.Next()
 			}
 
-			if e.Record.GetBool("maintainer") {
-				return e.BadRequestError("Maintainers cannot be deleted directly. Unset the maintainer flag first from the Superuser UI.", nil)
+			hasGlobalRole, err := userHasAnyGlobalRole(e.App, e.Record.Id)
+			if err != nil {
+				return e.InternalServerError("Failed to check user's global roles", err)
+			}
+			if hasGlobalRole {
+				return e.BadRequestError("Users with a global role cannot be deleted directly. Revoke their global role first from the Superuser UI.", nil)
 			}
 
-			err := anonymizeUser(e.App, e.Record)
+			err = anonymizeUser(e.App, e.Record)
 			if err != nil {
 				return e.InternalServerError("Failed to delete user", err)
 			}

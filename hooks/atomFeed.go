@@ -141,7 +141,7 @@ func AtomFeed(app core.App) {
 			}
 
 			return e.XML(http.StatusOK, feed)
-		}).Bind(requireMaintainerAuthForPrivateRepoMiddleware(false))
+		}).Bind(requireReadRepositoriesMiddleware(false))
 
 		return se.Next()
 	})

@@ -289,20 +289,17 @@ func createReleaseNotifications(app core.App, release *core.Record) error {
 		return fmt.Errorf("failed to retrieve release repository: %w", err)
 	}
 
-	isPrivate := repository.GetBool("private")
-
 	onlyInclude := make(map[string]struct{})
 
-	// load maintainers since only they can receive notifications for private repositories
-	if isPrivate {
-		maintainers, err := app.FindAllRecords("users", dbx.HashExp{"maintainer": true})
-		if err != nil {
-			return fmt.Errorf("failed to retrieve all maintainers: %w", err)
-		}
+	// only users with readRepositories on this project can view the release,
+	// so restrict notification recipients to them
+	readers, err := usersWithProjectPermission(app, repository.GetString("project"), PermReadRepositories)
+	if err != nil {
+		return fmt.Errorf("failed to retrieve users with readRepositories: %w", err)
+	}
 
-		for _, m := range maintainers {
-			onlyInclude[m.Id] = struct{}{}
-		}
+	for _, userId := range readers {
+		onlyInclude[userId] = struct{}{}
 	}
 
 	mentionedUsers, err := findMentionedUsers(app, release.GetString("content"), maxMentions)
@@ -465,23 +462,20 @@ func createCommentNotifications(app core.App, comment *core.Record) error {
 		return fmt.Errorf("failed to retrieve comment %q discussion's category: %w", comment.Id, err)
 	}
 
-	isPrivate := discussion.GetBool("private")
-
 	onlyInclude := make(map[string]struct{}, 2)
 
-	// load maintainers since only they and the author of the discussion can receive notifications for private discussions
-	if isPrivate {
-		maintainers, err := app.FindAllRecords("users", dbx.HashExp{"maintainer": true})
-		if err != nil {
-			return fmt.Errorf("failed to retrieve all maintainers: %w", err)
-		}
-
-		for _, m := range maintainers {
-			onlyInclude[m.Id] = struct{}{}
-		}
-
-		onlyInclude[discussion.GetString("author")] = struct{}{}
+	// only project members can view the discussion, so restrict
+	// notification recipients to them
+	members, err := usersWithAnyProjectRole(app, category.GetString("project"))
+	if err != nil {
+		return fmt.Errorf("failed to retrieve project members: %w", err)
 	}
+
+	for _, userId := range members {
+		onlyInclude[userId] = struct{}{}
+	}
+
+	onlyInclude[discussion.GetString("author")] = struct{}{}
 
 	mentionedUsers, err := findMentionedUsers(app, comment.GetString("content"), maxMentions)
 	if err != nil {
@@ -682,20 +676,22 @@ func createDiscussionNotifications(app core.App, discussion *core.Record) error 
 		return nil
 	}
 
-	isPrivate := discussion.GetBool("private")
+	category, err := app.FindRecordById("categories", discussion.GetString("category"))
+	if err != nil {
+		return fmt.Errorf("failed to retrieve discussion %q category: %w", discussion.Id, err)
+	}
 
 	onlyInclude := make(map[string]struct{})
 
-	// load maintainers since only they can receive notifications for private discussions
-	if isPrivate {
-		maintainers, err := app.FindAllRecords("users", dbx.HashExp{"maintainer": true})
-		if err != nil {
-			return fmt.Errorf("failed to retrieve all maintainers: %w", err)
-		}
+	// only project members can view the discussion, so restrict
+	// notification recipients to them
+	members, err := usersWithAnyProjectRole(app, category.GetString("project"))
+	if err != nil {
+		return fmt.Errorf("failed to retrieve project members: %w", err)
+	}
 
-		for _, m := range maintainers {
-			onlyInclude[m.Id] = struct{}{}
-		}
+	for _, userId := range members {
+		onlyInclude[userId] = struct{}{}
 	}
 
 	mentionedUsers, err := findMentionedUsers(app, discussion.GetString("content"), maxMentions)
@@ -732,11 +728,6 @@ func createDiscussionNotifications(app core.App, discussion *core.Record) error 
 		} else {
 			exclude[user.Id] = struct{}{}
 		}
-	}
-
-	category, err := app.FindRecordById("categories", discussion.GetString("category"))
-	if err != nil {
-		return fmt.Errorf("failed to retrieve discussion category: %w", err)
 	}
 
 	labelIds := discussion.GetStringSlice("labels")

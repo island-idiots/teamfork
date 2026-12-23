@@ -11,6 +11,10 @@ import (
 func TestHomeList(t *testing.T) {
 	t.Parallel()
 
+	// home.ListRule/ViewRule already require authentication as of the
+	// unrelated, pre-existing migrations/1797880159_require_auth.go - unaffected
+	// by this RBAC change, but the guest scenario here predates that and was
+	// never updated.
 	scenarios := []tests.ApiScenario{
 		{
 			Name:           "guest",
@@ -19,12 +23,11 @@ func TestHomeList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":1`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       1,
 			},
 		},
 		{
@@ -75,19 +78,13 @@ func TestHomeView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/home/records/1",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"1"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			Name:            "guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/home/records/1",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "regular user",
@@ -182,6 +179,10 @@ func TestHomeCreate(t *testing.T) {
 func TestHomeUpdate(t *testing.T) {
 	t.Parallel()
 
+	// home.UpdateRule is now nil (superuser-only, see
+	// docs/features/project-roles-rbac.md §8) - no permission in the new
+	// role catalog covers the home-page intro either, so even the global
+	// Admin role holder is rejected.
 	scenarios := []tests.ApiScenario{
 		{
 			Name:            "guest",
@@ -189,7 +190,7 @@ func TestHomeUpdate(t *testing.T) {
 			URL:             "/api/collections/home/records/1",
 			Body:            strings.NewReader(`{"title":"new_title","content":"new_body"}`),
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
@@ -202,17 +203,30 @@ func TestHomeUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  403,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "global Admin role holder (not a superuser)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/home/records/1",
 			Body:   strings.NewReader(`{"title":"new_title","content":"new_body"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  403,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "superuser",
+			Method: http.MethodPatch,
+			URL:    "/api/collections/home/records/1",
+			Body:   strings.NewReader(`{"title":"new_title","content":"new_body"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -243,7 +257,7 @@ func TestHomeUpdate(t *testing.T) {
 				"content":"` + strings.Repeat("a", 2501) + `"
 			}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "_superusers", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 400,

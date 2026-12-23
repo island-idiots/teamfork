@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
@@ -17,6 +18,9 @@ import (
 func TestDiscussionsList(t *testing.T) {
 	t.Parallel()
 
+	// discussions.private was removed entirely by the RBAC migration -
+	// visibility is now purely project membership (any role at all), not a
+	// per-record flag. A user with no role anywhere sees nothing.
 	scenarios := []tests.ApiScenario{
 		{
 			Name:           "guest",
@@ -25,22 +29,15 @@ func TestDiscussionsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-				`"private":false`,
-				`"locked":true`,
-				`"locked":false`,
-			},
-			NotExpectedContent: []string{
-				`"private":true`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "regular user (no private author)",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records",
 			Headers: map[string]string{
@@ -49,22 +46,15 @@ func TestDiscussionsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-				`"private":false`,
-				`"locked":true`,
-				`"locked":false`,
-			},
-			NotExpectedContent: []string{
-				`"private":true`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "banned user",
+			Name:   "banned user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records",
 			Headers: map[string]string{
@@ -73,40 +63,32 @@ func TestDiscussionsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
+				`"totalItems":0`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                    0,
+				"OnRecordsListRequest": 1,
+			},
+		},
+		{
+			// member sees every discussion in the project, not just their own
+			Name:           "regular user (member of project_a)",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/discussions/records",
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
 				`"totalItems":4`,
-				`"private":false`,
 				`"locked":true`,
 				`"locked":false`,
-			},
-			NotExpectedContent: []string{
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
 				"OnRecordEnrich":       4,
-			},
-		},
-		{
-			Name:   "regular user (private author)",
-			Method: http.MethodGet,
-			URL:    "/api/collections/discussions/records",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"totalItems":5`,
-				`"private":false`,
-				`"private":true`,
-				`"locked":true`,
-				`"locked":false`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                    0,
-				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       5,
 			},
 		},
 		{
@@ -120,8 +102,6 @@ func TestDiscussionsList(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"totalItems":5`,
-				`"private":false`,
-				`"private":true`,
 				`"locked":true`,
 				`"locked":false`,
 			},
@@ -143,56 +123,36 @@ func TestDiscussionView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing public discussion",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/discussions/records/kbsa9ch7hwyx0ck-5",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"kbsa9ch7hwyx0ck-5"`,
-				`"private":false`,
-				`"closed":true`, // verifies that closed discussions are still accessible
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing private discussion",
+			Name:            "guest (no role)",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
+			URL:             "/api/collections/discussions/records/kbsa9ch7hwyx0ck-5",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing someone else private discussion",
+			Name:            "regular user without a role on the project",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
+			Headers:         map[string]string{"Authorization": getAuthToken(t, "users", "regular2@example.com")},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			// member sees it even though they're not its author
+			Name:   "regular user who is a member of the project, viewing someone else's discussion",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "regular user accessing their own private discussion",
-			Method: http.MethodGet,
-			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-4"`,
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -201,17 +161,34 @@ func TestDiscussionView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "regular user accessing public discussion",
+			Name:   "regular user viewing their own discussion, after being granted a role",
+			Method: http.MethodGet,
+			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"kbsa9ch7hwyx0ck-4"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			Name:   "regular user (member) viewing another discussion in the same project",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-5",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-5"`,
-				`"private":false`,
 				`"closed":true`,
 			},
 			ExpectedEvents: map[string]int{
@@ -221,17 +198,17 @@ func TestDiscussionView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "banned user accessing public discussion",
+			// banned users can still view, only posting/moderation is blocked
+			Name:   "banned member viewing a discussion",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-5",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular4@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular4@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-5"`,
-				`"private":false`,
 				`"closed":true`,
 			},
 			ExpectedEvents: map[string]int{
@@ -242,7 +219,7 @@ func TestDiscussionView(t *testing.T) {
 		},
 		// ---
 		{
-			Name:   "maintainer accessing someone else private discussion",
+			Name:   "maintainer viewing someone else's discussion",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
 			Headers: map[string]string{
@@ -252,7 +229,6 @@ func TestDiscussionView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-4"`,
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -261,7 +237,7 @@ func TestDiscussionView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer accessing public discussion",
+			Name:   "maintainer viewing a discussion",
 			Method: http.MethodGet,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-5",
 			Headers: map[string]string{
@@ -271,7 +247,6 @@ func TestDiscussionView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-5"`,
-				`"private":false`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -314,14 +289,13 @@ func TestDiscussionCreate(t *testing.T) {
 				"title":"new_title",
 				"content":"new_content",
 				"category":"h0qp8ctvedkh9x5",
-				"closed":true,
-				"private":true
+				"closed":true
 			}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				project, err := app.FindRecordById("projects", "kbsa9ch7hwyx0ck")
 				if err != nil {
@@ -354,7 +328,6 @@ func TestDiscussionCreate(t *testing.T) {
 				`"content":"new_content"`,
 				`"category":"h0qp8ctvedkh9x5"`,
 				`"closed":true`,
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                     0,
@@ -393,7 +366,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -412,7 +385,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -431,7 +404,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -449,7 +422,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -467,7 +440,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -485,7 +458,7 @@ func TestDiscussionCreate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular4@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular4@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -501,7 +474,6 @@ func TestDiscussionCreate(t *testing.T) {
 				"content":"new_content",
 				"category":"h0qp8ctvedkh9x5",
 				"closed":true,
-				"private":true,
 				"pinColor":"#fff123",
 				"labels":["mxu0xhvxkpla1w7"]
 			}`),
@@ -542,7 +514,6 @@ func TestDiscussionCreate(t *testing.T) {
 				`"content":"new_content"`,
 				`"category":"h0qp8ctvedkh9x5"`,
 				`"closed":true`,
-				`"private":true`,
 				`"pinColor":"#fff123"`,
 				`"labels":["mxu0xhvxkpla1w7"]`,
 			},
@@ -620,13 +591,17 @@ func TestDiscussionCreate(t *testing.T) {
 				"*":                     0,
 				"OnRecordCreateRequest": 1,
 				"OnRecordEnrich":        1,
-				// discussion + watcher rel + notification
-				"OnModelCreate":              3,
-				"OnModelCreateExecute":       3,
-				"OnModelAfterCreateSuccess":  3,
-				"OnRecordCreate":             3,
-				"OnRecordCreateExecute":      3,
-				"OnRecordAfterCreateSuccess": 3,
+				// discussion + watcher rel (no notification: unlike the
+				// "maintainer creating discussion" case above, no labels are
+				// attached here and the only other project member - test2 -
+				// doesn't subscribe to this project/category, so there's no
+				// one left to notify once the author is excluded)
+				"OnModelCreate":              2,
+				"OnModelCreateExecute":       2,
+				"OnModelAfterCreateSuccess":  2,
+				"OnRecordCreate":             2,
+				"OnRecordCreateExecute":      2,
+				"OnRecordAfterCreateSuccess": 2,
 				// project counter increment
 				"OnModelUpdate":              1,
 				"OnModelUpdateExecute":       1,
@@ -634,9 +609,9 @@ func TestDiscussionCreate(t *testing.T) {
 				"OnRecordUpdate":             1,
 				"OnRecordUpdateExecute":      1,
 				"OnRecordAfterUpdateSuccess": 1,
-				// 3 create + 1 update
-				"OnModelValidate":  4,
-				"OnRecordValidate": 4,
+				// 2 create + 1 update
+				"OnModelValidate":  3,
+				"OnRecordValidate": 3,
 			},
 		},
 	}
@@ -672,7 +647,7 @@ func TestDiscussionUpdate(t *testing.T) {
 		},
 		// ---
 		{
-			Name:   "regular user changing the title of someone else private discussion",
+			Name:   "regular user without a role, changing the title of someone else's discussion",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
 			Body:   strings.NewReader(`{"title":"updated"}`),
@@ -685,7 +660,7 @@ func TestDiscussionUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user changing the title of someone else public discussion",
+			Name:   "regular user without a role, changing the title of someone else's discussion in another project",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"title":"updated"}`),
@@ -698,7 +673,20 @@ func TestDiscussionUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user changing the title of their own private discussion",
+			Name:   "regular user (member) changing the title of someone else's discussion in their project",
+			Method: http.MethodPatch,
+			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
+			Body:   strings.NewReader(`{"title":"updated"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
+			},
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "regular user changing the title of their own discussion, after being granted a role",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
 			Body:   strings.NewReader(`{"title":"updated"}`),
@@ -706,12 +694,11 @@ func TestDiscussionUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck-4"`,
 				`"title":"updated"`,
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                          0,
@@ -735,7 +722,7 @@ func TestDiscussionUpdate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "regular user changing the title of their own public discussion",
+			Name:   "regular user changing the title of their own discussion, after being granted a role",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"title":"updated"}`),
@@ -743,13 +730,11 @@ func TestDiscussionUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"98k12q3whuqz6bh-1"`,
 				`"title":"updated"`,
-				// ensure that the record has max visibility
-				`"private":false`,
 				`"closed":false`,
 				`"locked":false`,
 			},
@@ -782,7 +767,7 @@ func TestDiscussionUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				discussion, err := app.FindRecordById("discussions", "kbsa9ch7hwyx0ck-4")
 				if err != nil {
@@ -802,40 +787,27 @@ func TestDiscussionUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to change their discussion locked state",
+			Name:   "regular user (member) trying to change their discussion locked state",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"locked":true}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to change their discussion private state",
-			Method: http.MethodPatch,
-			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
-			Body:   strings.NewReader(`{"private":true}`),
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "regular user trying to change their discussion pinColor",
+			Name:   "regular user (member) trying to change their discussion pinColor",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"pinColor":"#ffffff"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -854,53 +826,53 @@ func TestDiscussionUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to reassign their discussion to another user",
+			Name:   "regular user (member) trying to reassign their discussion to another user",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"author":"j4fpu9osy4a032w"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to pin comment from another discussion",
+			Name:   "regular user (member) trying to pin comment from another discussion",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"pinnedComment":"1lufsxtcx1epwg8"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to assign label from another discussion",
+			Name:   "regular user (member) trying to assign label from another discussion",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"labels":["mxu0xhvxkpla1w7"]}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user trying to change the discussion category",
+			Name:   "regular user (member) trying to change the discussion category",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/discussions/records/98k12q3whuqz6bh-1",
 			Body:   strings.NewReader(`{"category":["9hrw7x42jsijy82"]}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
+			TestAppFactory:  setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
@@ -919,7 +891,7 @@ func TestDiscussionUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"98k12q3whuqz6bh-1"`,
@@ -960,7 +932,7 @@ func TestDiscussionUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"pinnedComment":""`,
@@ -987,7 +959,7 @@ func TestDiscussionUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				bans, err := app.FindCollectionByNameOrId("bans")
 				if err != nil {
@@ -1056,7 +1028,6 @@ func TestDiscussionUpdate(t *testing.T) {
 				"content":"new_content",
 				"closed":true,
 				"locked":true,
-				"private":true,
 				"pinColor":"#fff123",
 				"pinnedComment":"p9cslvk1iv10pnl",
 				"labels":["mxu0xhvxkpla1w7","tnb66212k421t7h"],
@@ -1074,7 +1045,6 @@ func TestDiscussionUpdate(t *testing.T) {
 				`"content":"new_content"`,
 				`"closed":true`,
 				`"locked":true`,
-				`"private":true`,
 				`"pinColor":"#fff123"`,
 				`"pinnedComment":"p9cslvk1iv10pnl"`,
 				`"labels":["mxu0xhvxkpla1w7","tnb66212k421t7h"]`,
@@ -1378,63 +1348,6 @@ func TestDiscussionUpdate(t *testing.T) {
 				"OnRecordValidate":           1,
 			},
 		},
-		// --- private->public
-		{
-			Name:   "changing private to public",
-			Method: http.MethodPatch,
-			URL:    "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
-			Body:   strings.NewReader(`{"private":false}`),
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
-			},
-			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
-			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				discussion, err := app.FindRecordById("discussions", "kbsa9ch7hwyx0ck-4")
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				// mock the created field to be as if the record was created 6 months ago
-				now := types.NowDateTime()
-				discussion.SetRaw("created", now.Add(-1*180*24*time.Hour))
-				if err = app.UnsafeWithoutHooks().Save(discussion); err != nil {
-					t.Fatal(err)
-				}
-			},
-			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
-				totalNotifications, err := app.CountRecords("discussionNotifications", dbx.HashExp{"discussion": "kbsa9ch7hwyx0ck-4"})
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if totalNotifications != 1 {
-					t.Fatalf("Expected %d notification(s), got %d", 1, totalNotifications)
-				}
-			},
-			ExpectedStatus:  200,
-			ExpectedContent: []string{`"private":false`},
-			ExpectedEvents: map[string]int{
-				"*":                          0,
-				"OnRecordUpdateRequest":      1,
-				"OnRecordEnrich":             1,
-				"OnModelUpdate":              1,
-				"OnModelUpdateExecute":       1,
-				"OnModelAfterUpdateSuccess":  1,
-				"OnRecordUpdate":             1,
-				"OnRecordUpdateExecute":      1,
-				"OnRecordAfterUpdateSuccess": 1,
-				"OnModelValidate":            2,
-				"OnRecordValidate":           2,
-				// discussionNotifications
-				"OnModelCreate":              1,
-				"OnModelCreateExecute":       1,
-				"OnModelAfterCreateSuccess":  1,
-				"OnRecordCreate":             1,
-				"OnRecordCreateExecute":      1,
-				"OnRecordAfterCreateSuccess": 1,
-			},
-		},
 		// --- category change
 		{
 			Name:   "changing category (before threshold)",
@@ -1579,8 +1492,11 @@ func TestDiscussionUpdate(t *testing.T) {
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
-			Delay:          150 * time.Millisecond, // wait for the notifications goroutine
-			TestAppFactory: setupTestApp,
+			Delay: 150 * time.Millisecond, // wait for the notifications goroutine
+			// regular1 subscribes to project_a via notificationSettings.projects
+			// (see fixture data) but now also needs an actual role on it to
+			// pass the new membership-based notification-recipient filter.
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				discussion, err := app.FindRecordById("discussions", "kbsa9ch7hwyx0ck-3")
 				if err != nil {

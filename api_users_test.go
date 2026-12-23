@@ -13,6 +13,8 @@ func TestUsersList(t *testing.T) {
 
 	// note1: unverified users are returned to support invites and
 	// because the verified auth can be optional
+	// note2: users.listRule/viewRule require authentication as of the
+	// unrelated, pre-existing migrations/1797880159_require_auth.go
 	scenarios := []tests.ApiScenario{
 		{
 			Name:           "guest",
@@ -21,17 +23,10 @@ func TestUsersList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":7`,
-				`"sfknz226tuqvgyx"`, // unverified
-			},
-			NotExpectedContent: []string{
-				`"created"`,
-				`"updated"`,
-				`"verified"`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
-				"OnRecordEnrich":       7,
 				"OnRecordsListRequest": 1,
 			},
 		},
@@ -61,7 +56,13 @@ func TestUsersList(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer",
+			// hooks/filterUserFields.go dropped its maintainer bypass (the
+			// concept doesn't map onto any project-scoped permission - see
+			// docs/features/project-roles-rbac.md §3's non-goals): holding
+			// a global role no longer unlocks other users' private fields,
+			// only the record owner still sees their own created/updated/
+			// verified.
+			Name:   "global Admin role holder sees only their own private fields",
 			Method: http.MethodGet,
 			URL:    "/api/collections/users/records",
 			Headers: map[string]string{
@@ -71,9 +72,10 @@ func TestUsersList(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"totalItems":7`,
-				`"created"`,
-				`"updated"`,
+				// own fields, unfiltered
 				`"verified":true`,
+			},
+			NotExpectedContent: []string{
 				`"verified":false`,
 			},
 			ExpectedEvents: map[string]int{
@@ -92,48 +94,28 @@ func TestUsersList(t *testing.T) {
 func TestUserView(t *testing.T) {
 	t.Parallel()
 
-	// note: unverified users are returned to support invites and
+	// note1: unverified users are returned to support invites and
 	// because the verified auth can be optional
+	// note2: users.listRule/viewRule require authentication as of the
+	// unrelated, pre-existing migrations/1797880159_require_auth.go
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "view verified user as guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/users/records/j4fpu9osy4a032w",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"j4fpu9osy4a032w"`,
-			},
-			NotExpectedContent: []string{
-				`"created"`,
-				`"updated"`,
-				`"verified"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordEnrich":      1,
-				"OnRecordViewRequest": 1,
-			},
+			Name:            "view verified user as guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/users/records/j4fpu9osy4a032w",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "view unverified user as guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/users/records/sfknz226tuqvgyx",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"sfknz226tuqvgyx"`,
-			},
-			NotExpectedContent: []string{
-				`"created"`,
-				`"updated"`,
-				`"verified"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordEnrich":      1,
-				"OnRecordViewRequest": 1,
-			},
+			Name:            "view unverified user as guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/users/records/sfknz226tuqvgyx",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "view verified user as regular user (nonowner)",
@@ -204,7 +186,9 @@ func TestUserView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "view unverified user as maintainer (nonowner)",
+			// global Admin role no longer bypasses field filtering for
+			// other users' records (see TestUsersList's equivalent note).
+			Name:   "view unverified user as global Admin role holder (nonowner)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/users/records/sfknz226tuqvgyx",
 			Headers: map[string]string{
@@ -214,10 +198,11 @@ func TestUserView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"sfknz226tuqvgyx"`,
-				// no enrich filter
-				`"verified":false`,
-				`"created":`,
-				`"updated":`,
+			},
+			NotExpectedContent: []string{
+				`"created"`,
+				`"updated"`,
+				`"verified"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,

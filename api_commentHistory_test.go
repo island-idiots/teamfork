@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
@@ -19,19 +20,15 @@ func TestCommentHistoryList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":9`,
-			},
-			NotExpectedContent: []string{
-				`"changes"`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       9,
 			},
 		},
 		{
-			Name:   "regular user (no private owner)",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/commentHistory/records",
 			Headers: map[string]string{
@@ -40,28 +37,24 @@ func TestCommentHistoryList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":9`,
-			},
-			NotExpectedContent: []string{
-				`"changes"`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       9,
 			},
 		},
 		{
-			Name:   "regular user (private owner)",
-			Method: http.MethodGet,
-			URL:    "/api/collections/commentHistory/records",
+			Name:           "regular user (member of project_a)",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/commentHistory/records",
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":10`,
+				`"totalItems":6`,
 			},
 			NotExpectedContent: []string{
 				`"changes"`,
@@ -69,7 +62,7 @@ func TestCommentHistoryList(t *testing.T) {
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       10,
+				"OnRecordEnrich":       6,
 			},
 		},
 		{
@@ -105,41 +98,32 @@ func TestCommentHistoryView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing history of a comment in public discussion",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/commentHistory/records/qffgclfev0j816a",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"qffgclfev0j816a"`,
-			},
-			NotExpectedContent: []string{
-				`"changes"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing history of a comment in private discussion",
+			Name:            "guest (no role)",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/commentHistory/records/knnru0mp1s3qhcf",
+			URL:             "/api/collections/commentHistory/records/qffgclfev0j816a",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing history of a comment in public discussion",
+			Name:            "regular user without a role on the project",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/commentHistory/records/knnru0mp1s3qhcf",
+			Headers:         map[string]string{"Authorization": getAuthToken(t, "users", "regular2@example.com")},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "regular user (member) accessing comment history in the project",
 			Method: http.MethodGet,
 			URL:    "/api/collections/commentHistory/records/qffgclfev0j816a",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular2@example.com", "98k12q3whuqz6bh", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"qffgclfev0j816a"`,
@@ -154,25 +138,13 @@ func TestCommentHistoryView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "regular user accessing history of a comment in private discussion that they are not author of",
-			Method: http.MethodGet,
-			URL:    "/api/collections/commentHistory/records/knnru0mp1s3qhcf",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular2@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "regular user accessing history of a comment in their own private discussion",
+			Name:   "regular user accessing their own comment history, after being granted a role",
 			Method: http.MethodGet,
 			URL:    "/api/collections/commentHistory/records/knnru0mp1s3qhcf",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
+			TestAppFactory: setupTestAppWithRole("regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember),
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"knnru0mp1s3qhcf"`,

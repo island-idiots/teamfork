@@ -6,34 +6,41 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
+
+// releases follow the same readRepositories/manageRepositories split as
+// repositories/channels, with one nuance: a release *record* (unlike a
+// repository/channel one) can also be viewed by a bare manageRepositories
+// holder even without readRepositories - see
+// migrations/1797980000_project_roles_rbac.go's releasesCollection.ListRule,
+// which ORs in the manage branch regardless of draft status. Viewing the
+// underlying release *file* still requires readRepositories (see
+// TestReleaseFilesAccess). The old `private`-on-repository distinction is
+// gone entirely.
 
 func TestReleasesList(t *testing.T) {
 	t.Parallel()
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guests can see only non-draft releases for public repositories",
+			Name:           "guest",
 			Method:         http.MethodGet,
 			URL:            "/api/collections/releases/records",
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-			},
-			NotExpectedContent: []string{
-				`"draft":true`,
-				`"meta"`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "regular users can see only non-draft releases for public repositories",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records",
 			Headers: map[string]string{
@@ -42,20 +49,42 @@ func TestReleasesList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":4`,
-			},
-			NotExpectedContent: []string{
-				`"draft":true`,
-				`"meta"`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       4,
 			},
 		},
 		{
-			Name:   "maintainers can see all releases",
+			// readRepositories alone sees only non-draft releases - the
+			// draft bypass requires manageRepositories.
+			Name:   "bare Maintainer role (readRepositories only) sees only non-draft releases",
+			Method: http.MethodGet,
+			URL:    "/api/collections/releases/records",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMaintainer)
+				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleMaintainer)
+			},
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"totalItems":5`,
+			},
+			NotExpectedContent: []string{
+				`"draft":true`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                    0,
+				"OnRecordsListRequest": 1,
+				"OnRecordEnrich":       5,
+			},
+		},
+		{
+			Name:   "maintainer (has readRepositories and manageRepositories) sees all releases",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records",
 			Headers: map[string]string{
@@ -67,9 +96,6 @@ func TestReleasesList(t *testing.T) {
 				`"totalItems":6`,
 				`"draft":true`,
 				`"draft":false`,
-			},
-			NotExpectedContent: []string{
-				`"meta"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
@@ -89,35 +115,16 @@ func TestReleaseView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing non-draft release in a public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/releases/records/atx2z6zdyt5pp0o",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"atx2z6zdyt5pp0o"`,
-				`"draft":false`,
-			},
-			NotExpectedContent: []string{
-				`"meta"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing non-draft release in a private repository",
+			Name:            "guest",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/releases/records/054qjsuwul1h576",
+			URL:             "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest accessing draft release in a public repository",
+			Name:            "guest accessing draft release",
 			Method:          http.MethodGet,
 			URL:             "/api/collections/releases/records/ydksb14bz6o16q5",
 			TestAppFactory:  setupTestApp,
@@ -125,33 +132,10 @@ func TestReleaseView(t *testing.T) {
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing non-draft release in a public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"atx2z6zdyt5pp0o"`,
-				`"draft":false`,
-			},
-			NotExpectedContent: []string{
-				`"meta"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:   "regular user accessing non-draft release in a private repository",
-			Method: http.MethodGet,
-			URL:    "/api/collections/releases/records/054qjsuwul1h576",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
@@ -161,20 +145,72 @@ func TestReleaseView(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user accessing draft release in a public repository",
+			// a bare Project Manager (manageRepositories, no
+			// readRepositories) CAN view the release record even though
+			// it can't read the underlying repository content.
+			Name:   "bare Project Manager role can view a non-draft release without readRepositories",
+			Method: http.MethodGet,
+			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleProjectManager)
+			},
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"atx2z6zdyt5pp0o"`,
+				`"draft":false`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// same, for a draft release - manageRepositories bypasses the
+			// draft=false branch entirely.
+			Name:   "bare Project Manager role can view a draft release",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+			},
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"ydksb14bz6o16q5"`,
+				`"draft":true`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// readRepositories-only cannot see a draft release.
+			Name:   "bare Maintainer role cannot view a draft release",
+			Method: http.MethodGet,
+			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMaintainer)
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "maintainer accessing non-draft release in a public repository",
+			Name:   "maintainer accessing non-draft release",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Headers: map[string]string{
@@ -196,29 +232,7 @@ func TestReleaseView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer accessing non-draft release in a private repository",
-			Method: http.MethodGet,
-			URL:    "/api/collections/releases/records/054qjsuwul1h576",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
-			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"054qjsuwul1h576"`,
-				`"draft":false`,
-			},
-			NotExpectedContent: []string{
-				`"meta"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:   "maintainer accessing draft release in a public repository",
+			Name:   "maintainer accessing draft release",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
 			Headers: map[string]string{
@@ -246,31 +260,23 @@ func TestReleaseView(t *testing.T) {
 func TestReleaseCreate(t *testing.T) {
 	t.Parallel()
 
-	// note: 404 for guests and non-maintainers due to the normalized quick maintainer checks
+	// note: the old hooks/quickMaintainerCheck.go short-circuit (404 for
+	// non-maintainers on this collection) is gone - rejections now come
+	// from the normal createRule, which is a 400 "Failed to create record"
+	// like every other collection, not a 404.
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest creating release in a public repository",
+			Name:            "guest",
 			Method:          http.MethodPost,
 			URL:             "/api/collections/releases/records",
 			Body:            strings.NewReader(`{"channel":"sqjha0w4rgzfjj7","tag":"123","content":"456"}`),
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest creating release in a private repository",
-			Method:          http.MethodPost,
-			URL:             "/api/collections/releases/records",
-			Body:            strings.NewReader(`{"channel":"w883bkk57g8dcdl","tag":"123","content":"456"}`),
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user creating release in a public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/releases/records",
 			Body:   strings.NewReader(`{"channel":"sqjha0w4rgzfjj7","tag":"123","content":"456"}`),
@@ -278,26 +284,30 @@ func TestReleaseCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user creating release in a private repository",
+			// bare Maintainer (readRepositories/writeRepositories) cannot
+			// manage release records.
+			Name:   "bare Maintainer role cannot create releases",
 			Method: http.MethodPost,
 			URL:    "/api/collections/releases/records",
-			Body:   strings.NewReader(`{"channel":"w883bkk57g8dcdl","tag":"123","content":"456"}`),
+			Body:   strings.NewReader(`{"channel":"sqjha0w4rgzfjj7","tag":"123","content":"456"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleMaintainer)
+			},
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
+			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "maintainer creating release in a public repository",
+			Name:   "maintainer creating release",
 			Method: http.MethodPost,
 			URL:    "/api/collections/releases/records",
 			Body:   strings.NewReader(`{"channel":"sqjha0w4rgzfjj7","tag":"123","content":"456 @regular2"}`),
@@ -319,10 +329,13 @@ func TestReleaseCreate(t *testing.T) {
 					t.Fatal(err)
 				}
 
+				// regular1/regular2 are no longer notified - they lack
+				// readRepositories on this project, so even being
+				// @mentioned or previously subscribed doesn't reach them
+				// (see hooks/notificationsCreate.go's createReleaseNotifications,
+				// now unconditionally restricted to readRepositories holders).
 				expectedUsers := []string{
 					"hfbbr4l156nrcrm", // maintainer
-					"j4fpu9osy4a032w", // regular1
-					"1d2c8d5fyd02q67", // regular2
 				}
 				if total := len(notifications); total != len(expectedUsers) {
 					userIds := make([]string, len(notifications))
@@ -343,19 +356,19 @@ func TestReleaseCreate(t *testing.T) {
 			ExpectedEvents: map[string]int{
 				"*":                          0,
 				"OnRecordCreateRequest":      1,
-				"OnModelCreate":              4, // + 3 notifications
-				"OnModelValidate":            4,
-				"OnModelCreateExecute":       4,
-				"OnModelAfterCreateSuccess":  4,
-				"OnRecordCreate":             4,
-				"OnRecordValidate":           4,
-				"OnRecordCreateExecute":      4,
-				"OnRecordAfterCreateSuccess": 4,
+				"OnModelCreate":              2, // + 1 notification
+				"OnModelValidate":            2,
+				"OnModelCreateExecute":       2,
+				"OnModelAfterCreateSuccess":  2,
+				"OnRecordCreate":             2,
+				"OnRecordValidate":           2,
+				"OnRecordCreateExecute":      2,
+				"OnRecordAfterCreateSuccess": 2,
 				"OnRecordEnrich":             1,
 			},
 		},
 		{
-			Name:   "maintainer creating release in a private repository",
+			Name:   "maintainer creating another release",
 			Method: http.MethodPost,
 			URL:    "/api/collections/releases/records",
 			Body:   strings.NewReader(`{"channel":"w883bkk57g8dcdl","tag":"v12.3.4-rc.5+abc","content":"456 @maintainer2 @regular2"}`), // tagging regular users should have no effect
@@ -412,17 +425,18 @@ func TestReleaseCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "required validators",
+			// a missing channel fails the permission rule before field
+			// validation runs - see api_categories_test.go's equivalent note.
+			Name:   "required validators (channel supplied so the rule passes)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/releases/records",
-			Body:   strings.NewReader(`{}`),
+			Body:   strings.NewReader(`{"channel":"sqjha0w4rgzfjj7"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
-				`"channel":{"code":"validation_required"`,
 				`"tag":{"code":"validation_required"`,
 				`"content":{"code":"validation_required"`,
 			},
@@ -436,6 +450,19 @@ func TestReleaseCreate(t *testing.T) {
 				"OnRecordValidate":         1,
 				"OnRecordAfterCreateError": 1,
 			},
+		},
+		{
+			Name:   "missing channel fails the permission rule",
+			Method: http.MethodPost,
+			URL:    "/api/collections/releases/records",
+			Body:   strings.NewReader(`{}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "unique tag per repo and channel",
@@ -475,7 +502,7 @@ func TestReleaseUpdate(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest updating release in a public repository",
+			Name:            "guest",
 			Method:          http.MethodPatch,
 			URL:             "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Body:            strings.NewReader(`{"content":"new"}`),
@@ -485,18 +512,7 @@ func TestReleaseUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest updating release in a private repository",
-			Method:          http.MethodPatch,
-			URL:             "/api/collections/releases/records/054qjsuwul1h576",
-			Body:            strings.NewReader(`{"content":"new"}`),
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user updating release in a public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Body:   strings.NewReader(`{"content":"new"}`),
@@ -509,24 +525,10 @@ func TestReleaseUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user updating release in a private repository",
-			Method: http.MethodPatch,
-			URL:    "/api/collections/releases/records/054qjsuwul1h576",
-			Body:   strings.NewReader(`{"content":"new"}`),
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "maintainer updating old release in a public repository",
+			Name:   "maintainer updating old release (no notifications - edit is > 1h after creation)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
-			Body:   strings.NewReader(`{"content":"new @regular2"}`), // shouldn't send notifications because the edit is > 1h after the creation
+			Body:   strings.NewReader(`{"content":"new @regular2"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
@@ -551,7 +553,7 @@ func TestReleaseUpdate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer updating release in a private repository",
+			Name:   "maintainer updating another release",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/releases/records/054qjsuwul1h576",
 			Body:   strings.NewReader(`{"content":"new"}`),
@@ -590,7 +592,7 @@ func TestReleaseDelete(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest deleting non-draft release in a public repository",
+			Name:            "guest",
 			Method:          http.MethodDelete,
 			URL:             "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			TestAppFactory:  setupTestApp,
@@ -599,16 +601,7 @@ func TestReleaseDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest deleting non-draft release in a private repository",
-			Method:          http.MethodDelete,
-			URL:             "/api/collections/releases/records/054qjsuwul1h576",
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:            "guest deleting draft release in a public repository",
+			Name:            "guest deleting draft release",
 			Method:          http.MethodDelete,
 			URL:             "/api/collections/releases/records/ydksb14bz6o16q5",
 			TestAppFactory:  setupTestApp,
@@ -616,9 +609,8 @@ func TestReleaseDelete(t *testing.T) {
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user deleting non-draft release in a public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Headers: map[string]string{
@@ -630,32 +622,7 @@ func TestReleaseDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user deleting non-draft release in a private repository",
-			Method: http.MethodDelete,
-			URL:    "/api/collections/releases/records/054qjsuwul1h576",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		{
-			Name:   "regular user deleting draft release in a public repository",
-			Method: http.MethodDelete,
-			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "maintainer deleting non-draft release in a public repository",
+			Name:   "maintainer deleting release",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Headers: map[string]string{
@@ -675,7 +642,7 @@ func TestReleaseDelete(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer deleting non-draft release in a private repository",
+			Name:   "maintainer deleting another release",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/releases/records/054qjsuwul1h576",
 			Headers: map[string]string{
@@ -695,7 +662,7 @@ func TestReleaseDelete(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer deleting draft release in a public repository",
+			Name:   "maintainer deleting draft release",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
 			Headers: map[string]string{
@@ -729,28 +696,16 @@ func TestReleaseFilesAccess(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest accessing non-draft release file in a public repository",
+			Name:            "guest accessing non-draft release file",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/atx2z6zdyt5pp0o/placeholder.svg",
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  200,
-			ExpectedContent: []string{"svg"},
-			ExpectedEvents: map[string]int{
-				"*":                     0,
-				"OnFileDownloadRequest": 1,
-			},
-		},
-		{
-			Name:            "guest accessing non-draft release file in a private repository",
-			Method:          http.MethodGet,
-			URL:             "/api/files/releases/054qjsuwul1h576/placeholder.svg",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest accessing draft release file in a public repository",
+			Name:            "guest accessing draft release file",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/ydksb14bz6o16q5/placeholder.svg",
 			TestAppFactory:  setupTestApp,
@@ -758,40 +713,17 @@ func TestReleaseFilesAccess(t *testing.T) {
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:            "regular user accessing non-draft release file in a public repository",
+			Name:            "regular user accessing non-draft release file (no role on this project)",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/atx2z6zdyt5pp0o/placeholder.svg?token=" + regularUserFileToken,
 			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  200,
-			ExpectedContent: []string{"svg"},
-			ExpectedEvents: map[string]int{
-				"*":                     0,
-				"OnFileDownloadRequest": 1,
-			},
-		},
-		{
-			Name:            "regular user accessing non-draft release file in a private repository",
-			Method:          http.MethodGet,
-			URL:             "/api/files/releases/054qjsuwul1h576/placeholder.svg?token=" + regularUserFileToken,
-			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "regular user accessing draft release in a public repository",
-			Method:          http.MethodGet,
-			URL:             "/api/files/releases/ydksb14bz6o16q5/placeholder.svg?token=" + regularUserFileToken,
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:            "maintainer accessing non-draft release file in a public repository",
+			Name:            "maintainer accessing non-draft release file",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/atx2z6zdyt5pp0o/placeholder.svg?token=" + maintainerFileToken,
 			TestAppFactory:  setupTestApp,
@@ -803,7 +735,7 @@ func TestReleaseFilesAccess(t *testing.T) {
 			},
 		},
 		{
-			Name:            "maintainer accessing non-draft release file in a private repository",
+			Name:            "maintainer accessing another non-draft release file",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/054qjsuwul1h576/placeholder.svg?token=" + maintainerFileToken,
 			TestAppFactory:  setupTestApp,
@@ -815,7 +747,7 @@ func TestReleaseFilesAccess(t *testing.T) {
 			},
 		},
 		{
-			Name:            "maintainer accessing draft release in a public repository",
+			Name:            "maintainer accessing draft release file",
 			Method:          http.MethodGet,
 			URL:             "/api/files/releases/ydksb14bz6o16q5/placeholder.svg?token=" + maintainerFileToken,
 			TestAppFactory:  setupTestApp,

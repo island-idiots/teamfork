@@ -21,16 +21,15 @@ func TestProjectsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":2`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       2,
 			},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/projects/records",
 			Headers: map[string]string{
@@ -39,16 +38,15 @@ func TestProjectsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":2`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       2,
 			},
 		},
 		{
-			Name:   "maintainer",
+			Name:   "maintainer (has a role on both projects)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/projects/records",
 			Headers: map[string]string{
@@ -77,37 +75,25 @@ func TestProjectView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/projects/records/kbsa9ch7hwyx0ck",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"kbsa9ch7hwyx0ck"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			Name:            "guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/projects/records/kbsa9ch7hwyx0ck",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/projects/records/kbsa9ch7hwyx0ck",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"kbsa9ch7hwyx0ck"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "maintainer",
@@ -176,19 +162,27 @@ func TestProjectCreate(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				// the new project should be automatically added as subscribed for all maintainers
-				maintainers, err := app.FindAllRecords("maintainers")
+				// the creator should be auto-granted Maintainer+Project Manager
+				// on their own new project and auto-subscribed to it
+				creator, err := app.FindFirstRecordByFilter("users", "email={:email}", dbx.Params{"email": "test@example.com"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, m := range maintainers {
-					_, err := app.FindFirstRecordByFilter("notificationSettings", "user={:user} && projects.id ?= {:newProjectId}", dbx.Params{
-						"user":         m.GetString("user"),
-						"newProjectId": newProject.Id,
-					})
-					if err != nil {
-						t.Fatalf("Expected maintainer %q to be subscribed to the new project (%v)", m.GetString("user"), err)
-					}
+
+				totalCreatorRoles, err := app.CountRecords("projectRoles", dbx.HashExp{"project": newProject.Id, "user": creator.Id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if totalCreatorRoles != 2 {
+					t.Fatalf("Expected the creator to be granted 2 roles on the new project, got %d", totalCreatorRoles)
+				}
+
+				_, err = app.FindFirstRecordByFilter("notificationSettings", "user={:user} && projects.id ?= {:newProjectId}", dbx.Params{
+					"user":         creator.Id,
+					"newProjectId": newProject.Id,
+				})
+				if err != nil {
+					t.Fatalf("Expected the creator to be subscribed to the new project (%v)", err)
 				}
 
 				// ensures that default categories were assigned to the created project
@@ -219,15 +213,15 @@ func TestProjectCreate(t *testing.T) {
 				"*":                          0,
 				"OnRecordCreateRequest":      1,
 				"OnRecordEnrich":             1,
-				"OnModelCreate":              7, // + 6 default categories/labels
-				"OnModelCreateExecute":       7,
-				"OnModelAfterCreateSuccess":  7,
-				"OnRecordCreate":             7,
-				"OnRecordCreateExecute":      7,
-				"OnRecordAfterCreateSuccess": 7,
+				"OnModelCreate":              9, // project + 2 creator projectRoles (Maintainer+Project Manager) + 6 default categories/labels
+				"OnModelCreateExecute":       9,
+				"OnModelAfterCreateSuccess":  9,
+				"OnRecordCreate":             9,
+				"OnRecordCreateExecute":      9,
+				"OnRecordAfterCreateSuccess": 9,
 				// ---
-				"OnModelValidate":            9, // create + 2 maintainers' notificationSettings update + 6 default categories/labels
-				"OnRecordValidate":           9,
+				"OnModelValidate":            11, // create + 2 notificationSettings auto-watch updates (one per granted projectRoles row) + 6 default categories/labels
+				"OnRecordValidate":           11,
 				"OnModelUpdate":              2,
 				"OnModelUpdateExecute":       2,
 				"OnModelAfterUpdateSuccess":  2,
@@ -399,12 +393,12 @@ func TestProjectDelete(t *testing.T) {
 			ExpectedEvents: map[string]int{
 				"*":                          0,
 				"OnRecordDeleteRequest":      1,
-				"OnModelDelete":              17, // cascade deleted rels
-				"OnModelDeleteExecute":       17,
-				"OnModelAfterDeleteSuccess":  17,
-				"OnRecordDelete":             17,
-				"OnRecordDeleteExecute":      17,
-				"OnRecordAfterDeleteSuccess": 17,
+				"OnModelDelete":              21, // cascade deleted rels
+				"OnModelDeleteExecute":       21,
+				"OnModelAfterDeleteSuccess":  21,
+				"OnRecordDelete":             21,
+				"OnRecordDeleteExecute":      21,
+				"OnRecordAfterDeleteSuccess": 21,
 				// rels cascade (home sorted projects + notificationSettings)
 				"OnRecordUpdate":             3,
 				"OnRecordUpdateExecute":      3,

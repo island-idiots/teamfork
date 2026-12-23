@@ -10,7 +10,8 @@ import (
 func TestProjectStatsList(t *testing.T) {
 	t.Parallel()
 
-	// note: only public repos are counted for now
+	// note: counts all repositories now (the old "public only" private-flag
+	// filter was dropped along with repositories.private)
 	scenarios := []tests.ApiScenario{
 		{
 			Name:           "guest",
@@ -19,18 +20,15 @@ func TestProjectStatsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":2`,
-				`"totalRepositories":1`,
-				`"totalRepositories":2`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       2,
 			},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/projectStats/records",
 			Headers: map[string]string{
@@ -39,14 +37,11 @@ func TestProjectStatsList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":2`,
-				`"totalRepositories":1`,
-				`"totalRepositories":2`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       2,
 			},
 		},
 		{
@@ -61,7 +56,7 @@ func TestProjectStatsList(t *testing.T) {
 			ExpectedContent: []string{
 				`"totalItems":2`,
 				`"totalRepositories":1`,
-				`"totalRepositories":2`,
+				`"totalRepositories":3`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
@@ -79,40 +74,27 @@ func TestProjectStatsList(t *testing.T) {
 func TestProjectStatsView(t *testing.T) {
 	t.Parallel()
 
-	// note: only public repos are counted for now
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/projectStats/records/kbsa9ch7hwyx0ck",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"kbsa9ch7hwyx0ck"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			Name:            "guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/projectStats/records/kbsa9ch7hwyx0ck",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/projectStats/records/kbsa9ch7hwyx0ck",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"kbsa9ch7hwyx0ck"`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "maintainer",
@@ -125,6 +107,7 @@ func TestProjectStatsView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"kbsa9ch7hwyx0ck"`,
+				`"totalRepositories":3`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,

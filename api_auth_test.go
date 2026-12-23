@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
@@ -67,6 +69,92 @@ func getFileToken(t testing.TB, collection, email string) string {
 	}
 
 	return token
+}
+
+// grantRole assigns a seeded role (see hooks/projectRoles.go's Role*
+// constants, e.g. hooks.RoleMember/RoleMaintainer/RoleProjectManager) to
+// userEmail on projectId. Pass projectId = "" for a global/instance-wide
+// grant (only meaningful for the Admin role).
+func grantRole(t testing.TB, app *tests.TestApp, userEmail, projectId, roleName string) {
+	t.Helper()
+
+	user, err := app.FindAuthRecordByEmail("users", userEmail)
+	if err != nil {
+		t.Fatalf("Failed to find user %q: %v", userEmail, err)
+	}
+
+	role, err := app.FindFirstRecordByFilter("roles", "name={:name}", dbx.Params{"name": roleName})
+	if err != nil {
+		t.Fatalf("Failed to find role %q: %v", roleName, err)
+	}
+
+	collection, err := app.FindCachedCollectionByNameOrId("projectRoles")
+	if err != nil {
+		t.Fatalf("Failed to find projectRoles collection: %v", err)
+	}
+
+	pr := core.NewRecord(collection)
+	pr.Set("project", projectId)
+	pr.Set("user", user.Id)
+	pr.Set("role", role.Id)
+
+	if err := app.Save(pr); err != nil {
+		t.Fatalf("Failed to grant role %q to %q on project %q: %v", roleName, userEmail, projectId, err)
+	}
+}
+
+// setupTestAppWithRole returns a TestAppFactory that boots the usual test
+// app and additionally grants userEmail roleName on projectId before
+// returning it - a shorthand for restoring plain project membership (or any
+// other seeded role) for scenarios that need it, without a per-scenario
+// BeforeTestFunc.
+func setupTestAppWithRole(userEmail, projectId, roleName string) func(t testing.TB) *tests.TestApp {
+	return func(t testing.TB) *tests.TestApp {
+		app := setupTestApp(t)
+		grantRole(t, app, userEmail, projectId, roleName)
+		return app
+	}
+}
+
+// grantCustomRole creates a one-off role granting exactly perms (names from
+// hooks.Perm* constants) and assigns it to userEmail on projectId, for tests
+// that need a permission combination none of the seeded roles isolate (e.g.
+// readRepositories without writeRepositories).
+func grantCustomRole(t testing.TB, app *tests.TestApp, userEmail, projectId string, perms ...string) {
+	t.Helper()
+
+	user, err := app.FindAuthRecordByEmail("users", userEmail)
+	if err != nil {
+		t.Fatalf("Failed to find user %q: %v", userEmail, err)
+	}
+
+	rolesCollection, err := app.FindCachedCollectionByNameOrId("roles")
+	if err != nil {
+		t.Fatalf("Failed to find roles collection: %v", err)
+	}
+
+	role := core.NewRecord(rolesCollection)
+	role.Set("name", "custom-"+user.Id+"-"+projectId+"-"+strings.Join(perms, "-"))
+	for _, p := range perms {
+		role.Set(p, true)
+	}
+	if err := app.Save(role); err != nil {
+		t.Fatalf("Failed to create custom role for %q: %v", userEmail, err)
+	}
+
+	projectRolesCollection, err := app.FindCachedCollectionByNameOrId("projectRoles")
+	if err != nil {
+		t.Fatalf("Failed to find projectRoles collection: %v", err)
+	}
+
+	pr := core.NewRecord(projectRolesCollection)
+	pr.Set("project", projectId)
+	pr.Set("user", user.Id)
+	pr.Set("role", role.Id)
+
+	if err := app.Save(pr); err != nil {
+		t.Fatalf("Failed to grant custom role to %q on project %q: %v", userEmail, projectId, err)
+	}
 }
 
 // -------------------------------------------------------------------

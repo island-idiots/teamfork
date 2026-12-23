@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
@@ -98,27 +97,56 @@ func GithubMirrorSync(app core.App) {
 	// docs/features/github-org-repo-mirroring.md §7.1/§8, rather than
 	// waiting for the next scheduled tick.
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		g := se.Router.Group("/api/github").Bind(requireMaintainerAuthMiddleware())
+		g := se.Router.Group("/api/github")
 
-		g.GET("/installation", handleGetInstallationStatus)
-		g.POST("/installation/validate", handleValidateInstallation)
-		g.GET("/repositories/available", handleListAvailableRepositories)
+		// the underlying GitHub org connection is instance-wide, but these
+		// are only ever called as part of importing into one particular
+		// project (see ui/src/repositories/githubImportModal.js), so they're
+		// gated by manageRepositories on that project (passed as a
+		// "project" query param) rather than a global/instance-wide
+		// permission - any Project Manager can import, not just Admins
+		g.GET("/installation", handleGetInstallationStatus).Bind(requireManageRepositoriesMiddleware())
+		g.POST("/installation/validate", handleValidateInstallation).Bind(requireManageRepositoriesMiddleware())
+		g.GET("/repositories/available", handleListAvailableRepositories).Bind(requireManageRepositoriesMiddleware())
+
+		// this one is tied to an already-imported repository, so it's gated
+		// per-project by manageRepositories instead (checked inside the
+		// handler, since the target project is only known after resolving
+		// the repository by id)
 		g.POST("/repositories/{id}/sync", handleSyncRepositoryNow)
 
 		return se.Next()
 	})
 }
 
-func requireMaintainerAuthMiddleware() *hook.Handler[*core.RequestEvent] {
+// requireManageRepositoriesMiddleware requires the caller to hold
+// manageRepositories on the project identified by the "project" query
+// param - used by the GitHub-import-related routes, which are only ever
+// invoked in the context of importing into one specific project (see
+// ui/src/repositories/githubImportModal.js).
+func requireManageRepositoriesMiddleware() *hook.Handler[*core.RequestEvent] {
 	return &hook.Handler[*core.RequestEvent]{
-		Id: "requireMaintainerAuthMiddleware",
+		Id: "requireManageRepositoriesMiddleware",
 		Func: func(e *core.RequestEvent) error {
 			if e.HasSuperuserAuth() {
 				return e.Next()
 			}
 
-			if e.Auth == nil || !e.Auth.GetBool("maintainer") {
-				return e.ForbiddenError("Only maintainers can manage GitHub mirroring", nil)
+			if e.Auth == nil {
+				return e.ForbiddenError("Requires manageRepositories on the target project", nil)
+			}
+
+			projectId := e.Request.URL.Query().Get("project")
+			if projectId == "" {
+				return e.BadRequestError("Missing required \"project\" query parameter", nil)
+			}
+
+			ok, err := userHasProjectPermission(e.App, e.Auth.Id, projectId, PermManageRepositories)
+			if err != nil {
+				return e.InternalServerError("Failed to check permission", err)
+			}
+			if !ok {
+				return e.ForbiddenError("Requires manageRepositories on the target project", nil)
 			}
 
 			return e.Next()
@@ -175,6 +203,20 @@ func handleSyncRepositoryNow(e *core.RequestEvent) error {
 	repo, err := e.App.FindRecordById("repositories", e.Request.PathValue("id"))
 	if err != nil {
 		return e.NotFoundError("Missing or invalid repository", err)
+	}
+
+	if !e.HasSuperuserAuth() {
+		if e.Auth == nil {
+			return e.ForbiddenError("Requires manageRepositories on this project", nil)
+		}
+
+		ok, err := userHasProjectPermission(e.App, e.Auth.Id, repo.GetString("project"), PermManageRepositories)
+		if err != nil {
+			return e.InternalServerError("Failed to check permission", err)
+		}
+		if !ok {
+			return e.ForbiddenError("Requires manageRepositories on this project", nil)
+		}
 	}
 
 	if repo.GetString("githubFullName") == "" {
@@ -405,7 +447,7 @@ func recordSyncFailure(app core.App, repoId string, cause error) error {
 }
 
 func alertMaintainersOfSyncFailure(app core.App, repo *core.Record, cause error) error {
-	maintainers, err := app.FindAllRecords("users", dbx.HashExp{"maintainer": true})
+	userIds, err := usersWithProjectPermission(app, repo.GetString("project"), PermManageRepositories)
 	if err != nil {
 		return err
 	}
@@ -423,9 +465,9 @@ func alertMaintainersOfSyncFailure(app core.App, repo *core.Record, cause error)
 	)
 
 	var errs []error
-	for _, maintainer := range maintainers {
+	for _, userId := range userIds {
 		n := core.NewRecord(notifications)
-		n.Set("user", maintainer.Id)
+		n.Set("user", userId)
 		n.Set("repository", repo.Id)
 		n.Set("message", message)
 

@@ -44,24 +44,29 @@ func GitWebApis(app core.App) {
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		gitGroup := se.Router.Group("/api/git/{projectName}/{repoName}").
-			Bind(requireMaintainerAuthForPrivateRepoMiddleware(false))
+			Bind(requireReadRepositoriesMiddleware(false))
 
 		gitGroup.GET("/commits", handleCommitsList)
 		gitGroup.GET("/commits/{hash}", handleCommitView)
-		gitGroup.GET("/commits/{hash}/diff", handleCommitDiff).Bind(requireMaintainerAuthForPrivateRepoMiddleware(true))
+		gitGroup.GET("/commits/{hash}/diff", handleCommitDiff).Bind(requireReadRepositoriesMiddleware(true))
 
 		gitGroup.GET("/refs", handleRefsList)
 		gitGroup.GET("/tree/{dirPath...}", handleDirList)
-		gitGroup.GET("/content/{contentPath...}", handleFileContent).Bind(requireMaintainerAuthForPrivateRepoMiddleware(true))
-		gitGroup.GET("/archive", handleArchive).Bind(requireMaintainerAuthForPrivateRepoMiddleware(true))
+		gitGroup.GET("/content/{contentPath...}", handleFileContent).Bind(requireReadRepositoriesMiddleware(true))
+		gitGroup.GET("/archive", handleArchive).Bind(requireReadRepositoriesMiddleware(true))
 
 		return se.Next()
 	})
 }
 
-func requireMaintainerAuthForPrivateRepoMiddleware(allowFileTokenFallback bool) *hook.Handler[*core.RequestEvent] {
+// requireReadRepositoriesMiddleware ensures the requesting auth record holds
+// the readRepositories permission on the target repository's project (see
+// docs/features/project-roles-rbac.md §5 - repositories/channels/releases
+// are the one collection group gated by an explicit permission rather than
+// plain project membership).
+func requireReadRepositoriesMiddleware(allowFileTokenFallback bool) *hook.Handler[*core.RequestEvent] {
 	return &hook.Handler[*core.RequestEvent]{
-		Id: "requireMaintainerAuthForPrivateRepoMiddleware",
+		Id: "requireReadRepositoriesMiddleware",
 		Func: func(e *core.RequestEvent) error {
 			repoName := e.Request.PathValue("repoName")
 			projectName := e.Request.PathValue("projectName")
@@ -76,10 +81,6 @@ func requireMaintainerAuthForPrivateRepoMiddleware(allowFileTokenFallback bool) 
 			)
 			if err != nil {
 				return e.NotFoundError("Missing or invalid repository", err)
-			}
-
-			if !repo.GetBool("private") {
-				return e.Next()
 			}
 
 			authRecord := e.Auth
@@ -97,15 +98,19 @@ func requireMaintainerAuthForPrivateRepoMiddleware(allowFileTokenFallback bool) 
 			}
 
 			if authRecord == nil {
-				return e.NotFoundError("", errors.New("missing required maintainer auth"))
+				return e.NotFoundError("", errors.New("missing required auth"))
 			}
 
 			if authRecord.IsSuperuser() {
 				return e.Next()
 			}
 
-			if !authRecord.GetBool("maintainer") {
-				return e.NotFoundError("", fmt.Errorf("the auth record %q is not a maintainer", authRecord.Id))
+			hasAccess, err := userHasProjectPermission(e.App, authRecord.Id, repo.GetString("project"), PermReadRepositories)
+			if err != nil {
+				return e.InternalServerError("Failed to check repository read permission", err)
+			}
+			if !hasAccess {
+				return e.NotFoundError("", fmt.Errorf("the auth record %q lacks readRepositories on this project", authRecord.Id))
 			}
 
 			return e.Next()

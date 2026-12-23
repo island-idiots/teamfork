@@ -43,11 +43,12 @@ const (
 
 func init() {
 	// use the default Go sha1 as it is more performant
-	// (git repos are trusted source since push is possible only by maintainers, so collisions are unlikely)
+	// (git repos are trusted source since push requires writeRepositories permission, so collisions are unlikely)
 	hash.RegisterHash(crypto.SHA1, sha1.New)
 }
 
-// GitOverSSH starts a Git SSH server for read/write (maintainers only!).
+// GitOverSSH starts a Git SSH server for read/write, gated per-repository by
+// the readRepositories/writeRepositories project permissions.
 func GitOverSSH(app core.App) {
 	// exclude private key from the backups
 	app.OnBackupCreate().BindFunc(func(e *core.BackupEvent) error {
@@ -272,11 +273,12 @@ func initSSHConnection(ctx context.Context, app core.App, conn net.Conn, config 
 		return fmt.Errorf("invalid or unknown public key: %w", err)
 	}
 
-	// extra check to ensure that only active maintainers can perform this action
-	// (in case a maintainer has been unassigned/deactivated but the key still exists)
+	// extra check to ensure the key is still assigned to an existing user
+	// (per-repo read/write permission is checked per git command in
+	// serveGitCommand, since the target repository isn't known yet here)
 	user, err := app.FindRecordById("users", key.GetString("user"))
-	if err != nil || !user.GetBool("maintainer") {
-		return fmt.Errorf("the used key is not assigned to a maintainer: %w", err)
+	if err != nil {
+		return fmt.Errorf("the used key is not assigned to an existing user: %w", err)
 	}
 
 	// discarded all global incoming requests to avoid hanging
@@ -326,7 +328,7 @@ func initSSHConnection(ctx context.Context, app core.App, conn net.Conn, config 
 							Status uint32
 						}
 
-						err := serveGitCommand(ctx, app, channel, payload.Command)
+						err := serveGitCommand(ctx, app, channel, payload.Command, user.Id)
 						if err != nil && !errors.Is(err, io.EOF) {
 							app.Logger().Warn("git operation failed", "error", err, "command", payload.Command)
 							exitPayload.Status = 1
@@ -345,7 +347,7 @@ func initSSHConnection(ctx context.Context, app core.App, conn net.Conn, config 
 	}
 }
 
-func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdString string) error {
+func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdString string, userId string) error {
 	parts := strings.Fields(cmdString)
 	if len(parts) < 2 {
 		return errors.New("invalid git command")
@@ -356,17 +358,33 @@ func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdStrin
 	// clean quotes from the repository path
 	repoPath := strings.Trim(parts[1], "'\"")
 
-	// imported GitHub mirrors are permanent, read-only copies - a local push
-	// would silently get overwritten by the next content-sync fetch, so
-	// reject it outright instead of accepting and losing it later
-	if gitCmd == transport.ReceivePackService {
-		repo, err := findRepositoryByPath(app, repoPath)
-		if err != nil {
-			return fmt.Errorf("unable to find repository %q: %w", repoPath, err)
-		}
+	repo, err := findRepositoryByPath(app, repoPath)
+	if err != nil {
+		return fmt.Errorf("unable to find repository %q: %w", repoPath, err)
+	}
 
+	if gitCmd == transport.ReceivePackService {
+		// imported GitHub mirrors are permanent, read-only copies - a local push
+		// would silently get overwritten by the next content-sync fetch, so
+		// reject it outright instead of accepting and losing it later
 		if repo.GetBool("readOnlyMirror") {
 			return fmt.Errorf("repository %q is a read-only GitHub mirror and cannot accept pushes", repoPath)
+		}
+
+		hasWrite, err := userHasProjectPermission(app, userId, repo.GetString("project"), PermWriteRepositories)
+		if err != nil {
+			return fmt.Errorf("failed to check write permission for repository %q: %w", repoPath, err)
+		}
+		if !hasWrite {
+			return fmt.Errorf("missing writeRepositories permission for repository %q", repoPath)
+		}
+	} else {
+		hasRead, err := userHasProjectPermission(app, userId, repo.GetString("project"), PermReadRepositories)
+		if err != nil {
+			return fmt.Errorf("failed to check read permission for repository %q: %w", repoPath, err)
+		}
+		if !hasRead {
+			return fmt.Errorf("missing readRepositories permission for repository %q", repoPath)
 		}
 	}
 

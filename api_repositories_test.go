@@ -16,6 +16,14 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
+// repositories/channels/releases are the one collection group where plain
+// project membership isn't enough for reads - list/view require the
+// specific readRepositories permission, and metadata create/update/delete
+// require manageRepositories instead (see
+// docs/features/project-roles-rbac.md §5 and §10). The old per-record
+// `private` field is gone entirely - visibility is purely a function of
+// which permission a project's roles grant.
+
 func TestRepositoriesList(t *testing.T) {
 	t.Parallel()
 
@@ -27,19 +35,15 @@ func TestRepositoriesList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":3`,
-			},
-			NotExpectedContent: []string{
-				`"private":true`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       3,
 			},
 		},
 		{
-			Name:   "regular user",
+			Name:   "regular user (no role on any project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/repositories/records",
 			Headers: map[string]string{
@@ -48,19 +52,37 @@ func TestRepositoriesList(t *testing.T) {
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"totalItems":3`,
-			},
-			NotExpectedContent: []string{
-				`"private":true`,
+				`"totalItems":0`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
 				"OnRecordsListRequest": 1,
-				"OnRecordEnrich":       3,
 			},
 		},
 		{
-			Name:   "maintainer",
+			// proves plain membership alone doesn't grant repository read -
+			// unlike every other collection, readRepositories is required.
+			Name:   "regular user with plain membership (Member role, no readRepositories)",
+			Method: http.MethodGet,
+			URL:    "/api/collections/repositories/records",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMember)
+			},
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"totalItems":0`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                    0,
+				"OnRecordsListRequest": 1,
+			},
+		},
+		{
+			Name:   "maintainer (has readRepositories on both projects)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/repositories/records",
 			Headers: map[string]string{
@@ -70,8 +92,6 @@ func TestRepositoriesList(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"totalItems":4`,
-				`"private":false`,
-				`"private":true`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                    0,
@@ -91,65 +111,45 @@ func TestRepositoryView(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:           "guest accessing public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/collections/repositories/records/dl5gidqxfdkqyhg",
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"dl5gidqxfdkqyhg"`,
-				`"private":false`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
-		},
-		{
-			Name:            "guest accessing private repository",
+			Name:            "guest",
 			Method:          http.MethodGet,
-			URL:             "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
+			URL:             "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "regular user accessing public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodGet,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory: setupTestApp,
-			ExpectedStatus: 200,
-			ExpectedContent: []string{
-				`"id":"dl5gidqxfdkqyhg"`,
-				`"private":false`,
-			},
-			ExpectedEvents: map[string]int{
-				"*":                   0,
-				"OnRecordViewRequest": 1,
-				"OnRecordEnrich":      1,
-			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user accessing private repository",
+			// a Project Manager (manageRepositories) is a member and can
+			// manage the repo record, but still can't view its content.
+			Name:   "project manager without readRepositories",
 			Method: http.MethodGet,
-			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
+			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "maintainer accessing public repository",
+			Name:   "maintainer",
 			Method: http.MethodGet,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
@@ -159,7 +159,6 @@ func TestRepositoryView(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"dl5gidqxfdkqyhg"`,
-				`"private":false`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -168,17 +167,21 @@ func TestRepositoryView(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer accessing private repository",
+			// readRepositories-only (bare Maintainer, no manageRepositories)
+			// can still view - confirms read and manage are independent.
+			Name:   "bare Maintainer role (readRepositories only)",
 			Method: http.MethodGet,
-			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
+			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMaintainer)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"id":"1ptsfv1ovsn3fmi"`,
-				`"private":true`,
+				`"id":"dl5gidqxfdkqyhg"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                   0,
@@ -219,7 +222,7 @@ func TestRepositoryCreate(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest creating repository",
+			Name:            "guest",
 			Method:          http.MethodPost,
 			URL:             "/api/collections/repositories/records",
 			Body:            strings.NewReader(`{"name":"test_new","project":"98k12q3whuqz6bh"}`),
@@ -229,7 +232,7 @@ func TestRepositoryCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user creating repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/repositories/records",
 			Body:   strings.NewReader(`{"name":"test_new","project":"98k12q3whuqz6bh"}`),
@@ -242,7 +245,25 @@ func TestRepositoryCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "maintainer creating public repository",
+			// readRepositories+writeRepositories alone (bare Maintainer)
+			// cannot manage repository records.
+			Name:   "bare Maintainer role (readRepositories/writeRepositories, no manageRepositories)",
+			Method: http.MethodPost,
+			URL:    "/api/collections/repositories/records",
+			Body:   strings.NewReader(`{"name":"test_new","project":"98k12q3whuqz6bh"}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleMaintainer)
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+		{
+			Name:   "maintainer creating repository",
 			Method: http.MethodPost,
 			URL:    "/api/collections/repositories/records",
 			Body:   strings.NewReader(`{"name":"test_new","project":"98k12q3whuqz6bh"}`),
@@ -256,7 +277,6 @@ func TestRepositoryCreate(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"project":"98k12q3whuqz6bh"`,
-				`"private":false`,
 				`"name":"test_new"`,
 			},
 			ExpectedEvents: map[string]int{
@@ -274,22 +294,27 @@ func TestRepositoryCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer creating private repository",
+			// a bare Project Manager (manageRepositories only) CAN create
+			// the record even though they can't read/push the result - the
+			// "creates a repo nobody can see yet" interaction from §6/§10.
+			Name:   "bare Project Manager role (manageRepositories only)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/repositories/records",
-			Body:   strings.NewReader(`{"name":"test_new","project":"98k12q3whuqz6bh","private":true}`),
+			Body:   strings.NewReader(`{"name":"test_new2","project":"98k12q3whuqz6bh"}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleProjectManager)
 			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
-				validatePostRepoCreate(t, app, "test_new")
+				validatePostRepoCreate(t, app, "test_new2")
 			},
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"project":"98k12q3whuqz6bh"`,
-				`"private":true`,
-				`"name":"test_new"`,
+				`"name":"test_new2"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                          0,
@@ -306,10 +331,12 @@ func TestRepositoryCreate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "required validators",
+			// a missing project fails the permission rule before field
+			// validation runs - see api_categories_test.go's equivalent note.
+			Name:   "required validators (project supplied so the rule passes)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/repositories/records",
-			Body:   strings.NewReader(`{}`),
+			Body:   strings.NewReader(`{"project":"98k12q3whuqz6bh"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "test@example.com"),
 			},
@@ -317,7 +344,6 @@ func TestRepositoryCreate(t *testing.T) {
 			ExpectedStatus: 400,
 			ExpectedContent: []string{
 				`"data":{`,
-				`"project":{"code":"validation_required"`,
 				`"name":{"code":"validation_required"`,
 			},
 			ExpectedEvents: map[string]int{
@@ -330,6 +356,19 @@ func TestRepositoryCreate(t *testing.T) {
 				"OnRecordValidate":         1,
 				"OnRecordAfterCreateError": 1,
 			},
+		},
+		{
+			Name:   "missing project fails the permission rule",
+			Method: http.MethodPost,
+			URL:    "/api/collections/repositories/records",
+			Body:   strings.NewReader(`{}`),
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
 			Name:   "invalid name format",
@@ -396,7 +435,7 @@ func TestRepositoryUpdate(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest updating public repository",
+			Name:            "guest",
 			Method:          http.MethodPatch,
 			URL:             "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Body:            strings.NewReader(`{"name":"updated"}`),
@@ -406,18 +445,7 @@ func TestRepositoryUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest updating private repository",
-			Method:          http.MethodPatch,
-			URL:             "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
-			Body:            strings.NewReader(`{"name":"updated"}`),
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user updating public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Body:   strings.NewReader(`{"name":"updated"}`),
@@ -430,21 +458,25 @@ func TestRepositoryUpdate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user updating private repository",
+			// bare Maintainer (readRepositories/writeRepositories) cannot
+			// rename the repository record.
+			Name:   "bare Maintainer role cannot manage the repository record",
 			Method: http.MethodPatch,
-			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
+			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Body:   strings.NewReader(`{"name":"updated"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleMaintainer)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
-		// ---
 		{
-			Name:   "maintainer updating public repository",
+			Name:   "maintainer",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Body:   strings.NewReader(`{"name":"updated"}`),
@@ -455,7 +487,6 @@ func TestRepositoryUpdate(t *testing.T) {
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
 				`"id":"dl5gidqxfdkqyhg"`,
-				`"private":false`,
 				`"name":"updated"`,
 			},
 			ExpectedEvents: map[string]int{
@@ -473,19 +504,23 @@ func TestRepositoryUpdate(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer updating private repository",
+			// a bare Project Manager (manageRepositories, no
+			// readRepositories) CAN rename a repo record it can't itself see.
+			Name:   "bare Project Manager role can manage without readRepositories",
 			Method: http.MethodPatch,
-			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
-			Body:   strings.NewReader(`{"name":"updated"}`),
+			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
+			Body:   strings.NewReader(`{"name":"updated2"}`),
 			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "test@example.com"),
+				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
+			},
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
-				`"id":"1ptsfv1ovsn3fmi"`,
-				`"private":true`,
-				`"name":"updated"`,
+				`"id":"dl5gidqxfdkqyhg"`,
+				`"name":"updated2"`,
 			},
 			ExpectedEvents: map[string]int{
 				"*":                          0,
@@ -521,7 +556,7 @@ func TestRepositoryDelete(t *testing.T) {
 
 	scenarios := []tests.ApiScenario{
 		{
-			Name:            "guest deleting public repository",
+			Name:            "guest",
 			Method:          http.MethodDelete,
 			URL:             "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			TestAppFactory:  setupTestApp,
@@ -530,17 +565,7 @@ func TestRepositoryDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "guest deleting private repository",
-			Method:          http.MethodDelete,
-			URL:             "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "regular user deleting public repository",
+			Name:   "regular user (no role on this project)",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
@@ -552,20 +577,7 @@ func TestRepositoryDelete(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user deleting private repository",
-			Method: http.MethodDelete,
-			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
-			Headers: map[string]string{
-				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
-			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  404,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
-		},
-		// ---
-		{
-			Name:   "maintainer deleting public repository",
+			Name:   "maintainer deleting repository",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
@@ -596,7 +608,7 @@ func TestRepositoryDelete(t *testing.T) {
 			},
 		},
 		{
-			Name:   "maintainer deleting private repository",
+			Name:   "maintainer deleting another repository",
 			Method: http.MethodDelete,
 			URL:    "/api/collections/repositories/records/1ptsfv1ovsn3fmi",
 			Headers: map[string]string{

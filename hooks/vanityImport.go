@@ -42,8 +42,6 @@ func GoVanityImportHandler() *hook.Handler[*core.RequestEvent] {
 			segments := strings.Split(path, "/")
 			totalSegments := len(segments)
 
-			fmt.Println("SEGMENTS", segments, totalSegments)
-
 			if path == "" || totalSegments <= 0 || totalSegments > 3 {
 				return e.NotFoundError("", fmt.Errorf("unsupported go-get request path %q", path))
 			}
@@ -66,23 +64,41 @@ func GoVanityImportHandler() *hook.Handler[*core.RequestEvent] {
 				return e.NotFoundError("", err)
 			}
 
-			// note: for now allow go-get meta only for public repositories
 			var repository *core.Record
 			if totalSegments == 1 {
 				repository, err = e.App.FindFirstRecordByFilter(
 					"repositories",
-					"project={:project} && name={:repoName} && private=false",
+					"project={:project} && name={:repoName}",
 					dbx.Params{"project": project.Id, "repoName": project.GetString("name")},
 				)
 			} else {
 				repository, err = e.App.FindFirstRecordByFilter(
 					"repositories",
-					"project={:project} && name={:repoName} && private=false",
+					"project={:project} && name={:repoName}",
 					dbx.Params{"project": project.Id, "repoName": segments[1]},
 				)
 			}
 			if err != nil || repository == nil {
 				return e.NotFoundError("", err)
+			}
+
+			// repositories.private is gone - visibility is now purely a
+			// function of the readRepositories permission (see
+			// docs/features/project-roles-rbac.md §5), so this anonymous-
+			// friendly go-get endpoint needs the same check every other
+			// repository content route enforces.
+			if !e.HasSuperuserAuth() {
+				if e.Auth == nil {
+					return e.NotFoundError("", nil)
+				}
+
+				hasAccess, err := userHasProjectPermission(e.App, e.Auth.Id, project.Id, PermReadRepositories)
+				if err != nil {
+					return e.InternalServerError("Failed to check repository read permission", err)
+				}
+				if !hasAccess {
+					return e.NotFoundError("", nil)
+				}
 			}
 
 			baseURL := strings.TrimRight(e.App.Settings().Meta.AppURL, "/")

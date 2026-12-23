@@ -19,6 +19,7 @@ import (
 	"github.com/ganigeorgiev/go-git/v6/config"
 	"github.com/ganigeorgiev/go-git/v6/plumbing"
 	"github.com/ganigeorgiev/go-git/v6/plumbing/client"
+	githttp "github.com/ganigeorgiev/go-git/v6/plumbing/transport/http"
 	gitssh "github.com/ganigeorgiev/go-git/v6/plumbing/transport/ssh"
 	"github.com/spf13/cast"
 	"golang.org/x/crypto/ssh"
@@ -40,18 +41,24 @@ func TestGitRefsList(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "empty repository",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo3/refs",
+			Name:   "empty repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo3/refs",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{`[]`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/refs",
+			Name:   "public repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/refs",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -124,9 +131,12 @@ func TestGitArchive(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "head archive",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/archive",
+			Name:   "head archive",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/archive",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "application/zip"
@@ -148,9 +158,12 @@ func TestGitArchive(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "branch archive",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/archive?rev=refs/heads/develop",
+			Name:   "branch archive",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/archive?rev=refs/heads/develop",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "application/zip"
@@ -172,9 +185,12 @@ func TestGitArchive(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "tag archive",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/archive?rev=refs/tags/v0.1.0",
+			Name:   "tag archive",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/archive?rev=refs/tags/v0.1.0",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "application/zip"
@@ -196,9 +212,12 @@ func TestGitArchive(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "commit archive",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/archive?rev=dd410f204c642fa4891484af0e7fb649e3dd8524",
+			Name:   "commit archive",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/archive?rev=dd410f204c642fa4891484af0e7fb649e3dd8524",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -269,18 +288,24 @@ func TestGitDirList(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "empty repository",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo3/tree/",
+			Name:   "empty repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo3/tree/",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{`{"path":"","isDir":true}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/",
+			Name:   "public repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -298,9 +323,12 @@ func TestGitDirList(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository with existing subpath",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/sub",
+			Name:   "public repository with existing subpath",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/sub",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -345,18 +373,24 @@ func TestGitDirList(t *testing.T) {
 		},
 		// ---
 		{
-			Name:            "with unsupported rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/tree/?rev=HEAD~1",
+			Name:   "with unsupported rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/?rev=HEAD~1",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "with HEAD rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/sub?rev=hEaD", // HEAD should be case-insensitive
+			Name:   "with HEAD rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/sub?rev=hEaD", // HEAD should be case-insensitive
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -365,9 +399,12 @@ func TestGitDirList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with branch rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/?rev=refs/heads/develop",
+			Name:   "with branch rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/?rev=refs/heads/develop",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -376,9 +413,12 @@ func TestGitDirList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with tag rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/?rev=refs/tags/v0.10.0",
+			Name:   "with tag rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/?rev=refs/tags/v0.10.0",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -387,9 +427,12 @@ func TestGitDirList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with commit rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/tree/?rev=6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Name:   "with commit rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/tree/?rev=6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -436,9 +479,12 @@ func TestGitFileContent(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "public file",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/sub/sub.txt",
+			Name:   "public file",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/sub/sub.txt",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{"abc"},
@@ -473,9 +519,12 @@ func TestGitFileContent(t *testing.T) {
 		},
 		// ---
 		{
-			Name:            "with unsupported rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/test4.txt?rev=HEAD~1",
+			Name:   "with unsupported rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/test4.txt?rev=HEAD~1",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
@@ -491,36 +540,48 @@ func TestGitFileContent(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "with HEAD rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/sub/sub.txt?rev=hEaD", // HEAD should be case-insensitive
+			Name:   "with HEAD rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/sub/sub.txt?rev=hEaD", // HEAD should be case-insensitive
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{"abc"},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "with branch rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/test4.txt?rev=refs/heads/develop",
+			Name:   "with branch rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/test4.txt?rev=refs/heads/develop",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{"123"},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "with tag rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/sub/sub.txt?rev=refs/tags/v0.10.0",
+			Name:   "with tag rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/sub/sub.txt?rev=refs/tags/v0.10.0",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{"abc"},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "with commit rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/content/test3.txt?rev=952642c2254544870865ca5374d2c39e7ba0a88e",
+			Name:   "with commit rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/content/test3.txt?rev=952642c2254544870865ca5374d2c39e7ba0a88e",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{"123"},
@@ -528,9 +589,12 @@ func TestGitFileContent(t *testing.T) {
 		},
 		// ---
 		{
-			Name:           "binary file",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_b/b-repo1/content/placeholder.png",
+			Name:   "binary file",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_b/b-repo1/content/placeholder.png",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "image/png"
@@ -544,9 +608,12 @@ func TestGitFileContent(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "non-binary file",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_b/b-repo1/content/index.html",
+			Name:   "non-binary file",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_b/b-repo1/content/index.html",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "text/plain; charset=utf-8"
@@ -560,9 +627,12 @@ func TestGitFileContent(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "non-binary file with .svg extension",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_b/b-repo1/content/placeholder.svg",
+			Name:   "non-binary file with .svg extension",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_b/b-repo1/content/placeholder.svg",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "image/svg+xml"
@@ -577,9 +647,12 @@ func TestGitFileContent(t *testing.T) {
 		},
 		// ---
 		{
-			Name:           "HEAD request (aka. no body)",
-			Method:         http.MethodHead,
-			URL:            "/api/git/project_b/b-repo1/content/placeholder.svg",
+			Name:   "HEAD request (aka. no body)",
+			Method: http.MethodHead,
+			URL:    "/api/git/project_b/b-repo1/content/placeholder.svg",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "image/svg+xml"
@@ -615,18 +688,24 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:            "empty repository",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo3/commits",
+			Name:   "empty repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo3/commits",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  200,
 			ExpectedContent: []string{`[]`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits",
+			Name:   "public repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -671,9 +750,12 @@ func TestGitCommitsList(t *testing.T) {
 		},
 		// ---
 		{
-			Name:           "custom perPage",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?perPage=1",
+			Name:   "custom perPage",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?perPage=1",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -682,18 +764,24 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:            "with unsupported rev",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/commits?rev=HEAD~1",
+			Name:   "with unsupported rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=HEAD~1",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  400,
 			ExpectedContent: []string{`"data":{}`},
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "with HEAD rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?rev=hEaD", // HEAD should be case-insensitive
+			Name:   "with HEAD rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=hEaD", // HEAD should be case-insensitive
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -702,9 +790,12 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with branch rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?rev=refs/heads/develop",
+			Name:   "with branch rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=refs/heads/develop",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -713,9 +804,12 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with tag rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?rev=refs/tags/v0.2.0",
+			Name:   "with tag rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=refs/tags/v0.2.0",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -724,9 +818,12 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with commit rev",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e",
+			Name:   "with commit rev",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -735,9 +832,12 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:           "with cursor - ancestor",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e&cursor=6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Name:   "with cursor - ancestor",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e&cursor=6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -746,9 +846,12 @@ func TestGitCommitsList(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:            "with cursor - descendant",
-			Method:          http.MethodGet,
-			URL:             "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e&cursor=51478cfefb898c62fce2d4ab8e79a8c400c15eb9",
+			Name:   "with cursor - descendant",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits?rev=952642c2254544870865ca5374d2c39e7ba0a88e&cursor=51478cfefb898c62fce2d4ab8e79a8c400c15eb9",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  500,
 			ExpectedContent: []string{"Invalid cursor commit hash"},
@@ -784,9 +887,12 @@ func TestGitCommitView(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Name:   "public repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -859,9 +965,12 @@ func TestGitCommitDiff(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:           "public repository",
-			Method:         http.MethodGet,
-			URL:            "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8/diff",
+			Name:   "public repository",
+			Method: http.MethodGet,
+			URL:    "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8/diff",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
 			ExpectedContent: []string{
@@ -943,9 +1052,12 @@ func TestGitCommitDiff(t *testing.T) {
 		},
 		// ---
 		{
-			Name:           "HEAD request (aka. no body)",
-			Method:         http.MethodHead,
-			URL:            "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8/diff",
+			Name:   "HEAD request (aka. no body)",
+			Method: http.MethodHead,
+			URL:    "/api/git/project_a/a-repo1/commits/6c37cc95d5f45c82ed476ea470c04d51c5242dd8/diff",
+			Headers: map[string]string{
+				"Authorization": getAuthToken(t, "users", "test@example.com"),
+			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				expected := "text/x-diff"
@@ -1032,7 +1144,14 @@ func TestGitDefaultRepoAndAutoHEAD(t *testing.T) {
 
 	t.Run("auto HEAD set", func(t *testing.T) {
 		// send a dummy refs list request to trigger the HEAD auto assignment
-		resp, err := http.Get(fmt.Sprintf("%s/api/git/%s/%s/refs", httpBaseURL, project.GetString("name"), repo.GetString("name")))
+		// (requires readRepositories now - see hooks/gitWebApis.go)
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/git/%s/%s/refs", httpBaseURL, project.GetString("name"), repo.GetString("name")), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", getAuthToken(t, "users", "test@example.com"))
+
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1063,25 +1182,46 @@ func TestGitCloneOverHTTP(t *testing.T) {
 	server, httpBaseURL, _ := initTestAppServer(t, app)
 	defer server.Shutdown(context.Background())
 
+	readerToken := getAuthToken(t, "users", "test@example.com")
+
 	scenarios := []struct {
 		name      string
 		url       string
+		token     string
 		expectErr bool
 	}{
 		{
 			"missing repo",
 			"/git/project_a/missing",
+			"",
 			true,
 		},
 		{
-			"public repo",
+			// repositories.private is gone - anonymous clone requires
+			// readRepositories now, which no guest holds (see
+			// hooks/gitOverHTTP.go, requireReadRepositoriesMiddleware).
+			"repo as guest",
 			"/git/project_a/a-repo1",
+			"",
+			true,
+		},
+		{
+			"repo as a reader",
+			"/git/project_a/a-repo1",
+			readerToken,
 			false,
 		},
 		{
-			"private repo",
+			"another repo as guest",
 			"/git/project_a/a-repo2",
+			"",
 			true,
+		},
+		{
+			"another repo as a reader",
+			"/git/project_a/a-repo2",
+			readerToken,
+			false,
 		},
 	}
 
@@ -1093,9 +1233,16 @@ func TestGitCloneOverHTTP(t *testing.T) {
 			}
 			defer os.RemoveAll(tempDir)
 
-			_, err = git.PlainClone(tempDir, &git.CloneOptions{
+			opts := &git.CloneOptions{
 				URL: httpBaseURL + s.url,
-			})
+			}
+			if s.token != "" {
+				opts.ClientOptions = []client.Option{
+					client.WithHTTPAuth(&githttp.TokenAuth{Token: s.token}),
+				}
+			}
+
+			_, err = git.PlainClone(tempDir, opts)
 
 			hasErr := err != nil
 

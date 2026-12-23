@@ -15,11 +15,6 @@ func FilterUserFields(app core.App) {
 			if e.RequestInfo.Auth.Id == e.Record.Id {
 				return e.Next()
 			}
-
-			// maintainer
-			if e.RequestInfo.Auth.GetBool("maintainer") {
-				return e.Next()
-			}
 		}
 
 		// can't be hidden as it is needed in expand and searches

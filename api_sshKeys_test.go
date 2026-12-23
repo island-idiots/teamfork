@@ -179,17 +179,37 @@ func TestSSHKeyCreate(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			Name:   "regular user",
+			// sshKeys.createRule dropped its maintainer gate entirely (see
+			// docs/features/project-roles-rbac.md §8): any authenticated user
+			// can register their own key now, since actual push authorization
+			// is enforced separately per-repo via writeRepositories.
+			Name:   "regular user registering their own key",
 			Method: http.MethodPost,
 			URL:    "/api/collections/sshKeys/records",
 			Body:   strings.NewReader(`{"user":"j4fpu9osy4a032w","name":"key3","publicKey":"` + examplePublicKey + `"}`),
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
-			TestAppFactory:  setupTestApp,
-			ExpectedStatus:  400,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"user":"j4fpu9osy4a032w"`,
+				`"name":"key3"`,
+				`"publicKey":"` + examplePublicKey + `"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                          0,
+				"OnRecordCreateRequest":      1,
+				"OnModelCreate":              1,
+				"OnModelValidate":            1,
+				"OnModelCreateExecute":       1,
+				"OnModelAfterCreateSuccess":  1,
+				"OnRecordCreate":             1,
+				"OnRecordValidate":           1,
+				"OnRecordCreateExecute":      1,
+				"OnRecordAfterCreateSuccess": 1,
+				"OnRecordEnrich":             1,
+			},
 		},
 		{
 			Name:   "maintainer",
