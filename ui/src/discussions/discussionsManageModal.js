@@ -478,7 +478,7 @@ function discussionsManageModal(project, modalSettings) {
                                                         }),
                                                         t.label({
                                                             htmlFor: () => `${data.uniqueId}.${categoryIndex}.locked`,
-                                                            textContent: "Locked (only maintainers will be able to create new posts)",
+                                                            textContent: "Locked (only users who can manage discussions will be able to create new posts)",
                                                         }),
                                                     ),
                                                     t.button(

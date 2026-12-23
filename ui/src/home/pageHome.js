@@ -53,27 +53,9 @@ export function pageHome(route) {
             t.header(
                 { className: "intro-header" },
                 t.h1({ className: "intro-title" }, () => data.home?.title || "My projects"),
-                () => {
-                    if (!app.store.hasMaintainerAuth) {
-                        return;
-                    }
-
-                    return t.button(
-                        {
-                            type: "button",
-                            className: "btn sm circle secondary transparent",
-                            ariaLabel: app.attrs.tooltip("Edit intro", "right"),
-                            onclick: () => {
-                                app.modals.openHomeSettings({
-                                    onsave: (newSettings) => {
-                                        Object.assign(data.home, newSettings);
-                                    },
-                                });
-                            },
-                        },
-                        t.i({ className: "ri-pencil-line", ariaHidden: true }),
-                    );
-                },
+                // "Edit intro" btn removed - home.UpdateRule is now
+                // superuser-only (see docs/features/project-roles-rbac.md
+                // §8), unreachable for every regular app user.
                 t.div({ className: "flex-fill" }),
                 app.components.authButton(),
             ),

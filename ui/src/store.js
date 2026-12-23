@@ -14,9 +14,71 @@ window.app.store = store({
     // the current authenticated user
     user: null,
 
-    // returns if the current authenticated user is a "maintainer"
-    get hasMaintainerAuth() {
-        return !!app.store.user?.maintainer;
+    // the signed-in user's own projectRoles rows (both per-project and
+    // project-less/global ones), expanded with their role's permissions -
+    // see utils.defaultUserExpand
+    get userProjectRoles() {
+        return app.store.user?.expand?.projectRoles_via_user || [];
+    },
+
+    // returns whether the signed-in user holds a project-less/instance-wide
+    // role granting `permission` (one of the hooks.Perm* names, e.g.
+    // "manageProjects", "assignProjectManagers", "grantGlobalRoles")
+    hasGlobalPermission(permission) {
+        return app.store.userProjectRoles.some((pr) => {
+            return !pr.project && pr.expand?.role?.[permission];
+        });
+    },
+
+    // returns whether the signed-in user holds any role at all on the
+    // specified project (defaults to the active project) - i.e. counts as
+    // a plain member and can see membership-gated content
+    isProjectMember(projectId) {
+        projectId = projectId || app.store.activeProject?.id;
+        if (!projectId) {
+            return false;
+        }
+
+        return app.store.activeProjectRoles(projectId).length > 0;
+    },
+
+    // returns whether the signed-in user holds a role on the specified
+    // project (defaults to the active project) granting `permission`
+    hasProjectPermission(permission, projectId) {
+        projectId = projectId || app.store.activeProject?.id;
+        if (!projectId) {
+            return false;
+        }
+
+        return app.store.activeProjectRoles(projectId).some((pr) => {
+            return pr.expand?.role?.[permission];
+        });
+    },
+
+    // returns the signed-in user's own projectRoles rows for the specified
+    // project (defaults to the active project), preferring the roster
+    // already expanded onto activeProject (see utils.defaultProjectExpand)
+    // since it's kept fresh via realtime, falling back to the user's own
+    // expanded projectRoles otherwise (e.g. before activeProject is loaded)
+    activeProjectRoles(projectId) {
+        projectId = projectId || app.store.activeProject?.id;
+        if (!projectId) {
+            return [];
+        }
+
+        const myId = app.store.user?.id;
+        if (!myId) {
+            return [];
+        }
+
+        if (projectId == app.store.activeProject?.id) {
+            const roster = app.store.activeProject?.expand?.projectRoles_via_project;
+            if (roster) {
+                return roster.filter((pr) => pr.user == myId);
+            }
+        }
+
+        return app.store.userProjectRoles.filter((pr) => pr.project == projectId);
     },
 
     // returns the store user in case it is the same as the provided one
@@ -342,7 +404,7 @@ watch(() => app.store.activeColorScheme, (colorScheme) => {
 });
 
 // reload current active project on auth change
-// (in case of private/public repositories or other auth related relation)
+// (project/repository visibility and permissions depend on the signed-in user's roles)
 watch(() => app.store.user?.id, (newUserId, oldUserId) => {
     if (
         newUserId != oldUserId &&

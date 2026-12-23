@@ -276,19 +276,6 @@ function repositoriesManageModal(project, modalSettings) {
                                         oninput: (e) => repository.name = app.utils.slugify(e.target.value, "-"),
                                     }),
                                 ),
-                                t.div(
-                                    { className: "field p-r-base" },
-                                    t.input({
-                                        name: () => `repositories/${repositoryIndex}/private`,
-                                        id: `${formId}.${repositoryIndex}.private`,
-                                        type: "checkbox",
-                                        className: "switch",
-                                        disabled: () => repository._toDelete,
-                                        checked: () => !repository.private,
-                                        onchange: (e) => repository.private = !e.target.checked,
-                                    }),
-                                    t.label({ htmlFor: `${formId}.${repositoryIndex}.private` }, "Public"),
-                                ),
                                 () => {
                                     if (!repository.githubFullName) {
                                         return;
@@ -413,7 +400,6 @@ function repositoriesManageModal(project, modalSettings) {
                                             data.repositories.push({
                                                 project: project.id,
                                                 name: "",
-                                                private: false,
                                             });
                                             setTimeout(
                                                 () =>

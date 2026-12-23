@@ -61,7 +61,7 @@ window.app.components.activeProjectHeader = function() {
                     t.span({ className: "txt", textContent: () => app.store.activeProject.title }),
                 ),
                 () => {
-                    if (!app.store.hasMaintainerAuth) {
+                    if (!app.store.hasProjectPermission("manageProjectSettings")) {
                         return t.button(
                             {
                                 type: "button",
@@ -99,7 +99,7 @@ window.app.components.activeProjectHeader = function() {
 
             return app.components.sortable({
                 className: "pinned-posts",
-                disabled: () => !app.store.hasMaintainerAuth,
+                disabled: () => !app.store.hasProjectPermission("manageProjectSettings"),
                 data: () => app.store.activeProject.pinnedDiscussions,
                 onchange: async function(sortedList, fromIndex, toIndex) {
                     app.store.activeProject.pinnedDiscussions = sortedList;
@@ -136,8 +136,8 @@ function discussionStripe(discussion) {
     return t.label(
         {
             "html-className": "stripe", // minimize flickering
-            className: () => `stripe ${app.store.hasMaintainerAuth ? "handle" : ""}`,
-            ariaLabel: app.attrs.tooltip(() => app.store.hasMaintainerAuth ? "Change color" : null, "bottom"),
+            className: () => `stripe ${app.store.hasProjectPermission("manageDiscussions") ? "handle" : ""}`,
+            ariaLabel: app.attrs.tooltip(() => app.store.hasProjectPermission("manageDiscussions") ? "Change color" : null, "bottom"),
             htmlFor: () => "colorInput" + discussion.id,
             style: () => `--stripeColor: ${discussion.pinColor || "#000000"}`,
             onclick: (e) => {
@@ -148,10 +148,10 @@ function discussionStripe(discussion) {
             type: "color",
             tabIndex: -1,
             id: () => "colorInput" + discussion.id,
-            disabled: () => !app.store.hasMaintainerAuth,
+            disabled: () => !app.store.hasProjectPermission("manageDiscussions"),
             value: () => discussion.pinColor,
             oninput: (e) => {
-                if (!app.store.hasMaintainerAuth) {
+                if (!app.store.hasProjectPermission("manageDiscussions")) {
                     return
                 }
 
@@ -235,7 +235,7 @@ function projectMenu() {
             // code link
             () => {
                 if (
-                    !app.store.hasMaintainerAuth &&
+                    !app.store.hasProjectPermission("manageRepositories") &&
                     !app.store.activeProjectRepositories.length
                 ) {
                     return;
@@ -283,7 +283,7 @@ function projectMenu() {
             // discussions link
             () => {
                 if (
-                    !app.store.hasMaintainerAuth &&
+                    !app.store.hasProjectPermission("manageDiscussions") &&
                     !app.store.activeProjectCategories.length
                 ) {
                     return;

@@ -12,9 +12,11 @@ export function cloneButton(repo, rev) {
     function zipURL() {
         let url = app.pb.buildURL(`/api/git/${encodeURIComponent(app.store.activeProject?.name)}/${encodeURIComponent(repo.name)}/archive?rev=${encodeURIComponent(rev || "head")}`)
 
-        if (repo.private) {
-            url += "?token=" + app.store.fileToken
-        }
+        // repositories no longer have a public/private distinction - every
+        // repository now requires readRepositories to view at all (see
+        // docs/features/project-roles-rbac.md §1), so a file token is
+        // always needed here
+        url += "&token=" + app.store.fileToken
 
         return url
     }
@@ -44,7 +46,7 @@ export function cloneButton(repo, rev) {
             },
             () => {
                 let title, url;
-                if (app.store.hasMaintainerAuth) {
+                if (app.store.hasProjectPermission("writeRepositories")) {
                     url = sshURL();
                     title = "SSH clone";
                 } else {

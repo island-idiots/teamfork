@@ -1,13 +1,15 @@
 import { cloneButton } from "./cloneButton";
 import { repositoryRefButton } from "./repositoryRefButton";
 
-function apiURL(path, withFileToken = false) {
+// repositories no longer have a public/private distinction - every
+// repository now requires the readRepositories permission to view at all
+// (see docs/features/project-roles-rbac.md §1), so a file token is always
+// needed for these content routes.
+function apiURL(path) {
     let url = app.pb.buildURL(path)
 
-    if (withFileToken) {
-        url += url.indexOf("?") > 0 ? "&" : "?"
-        url += "token=" + app.store.fileToken
-    }
+    url += url.indexOf("?") > 0 ? "&" : "?"
+    url += "token=" + app.store.fileToken
 
     return url
 }
@@ -198,7 +200,7 @@ export function repositoryExplorer(propsArg = {}) {
                         return cloneButton(props.repository, props.rev);
                     }
 
-                    const url = apiURL(apiPath(data.tree.path, true), props.repository.private);
+                    const url = apiURL(apiPath(data.tree.path, true));
 
                     return t.a(
                         {
@@ -258,7 +260,7 @@ export function repositoryExplorer(propsArg = {}) {
                         return loaders;
                     }
 
-                    if (data.isNewRepository && app.store.hasMaintainerAuth) {
+                    if (data.isNewRepository && app.store.hasProjectPermission("writeRepositories")) {
                         return t.div(
                             { className: "list-item p-0" },
                             t.div(
@@ -298,7 +300,7 @@ export function repositoryExplorer(propsArg = {}) {
                         return t.div(
                             { className: "list-item preview" },
                             app.components.filePreview({
-                                url: () => apiURL(apiPath(props.path, true), props.repository.private),
+                                url: () => apiURL(apiPath(props.path, true)),
                             }),
                         );
                     }
@@ -414,7 +416,7 @@ function quickPreview(repo, tree, apiPathFunc) {
                         },
                         () => {
                             return app.components.filePreview({
-                                url: () => apiURL(apiPathFunc(child.path, true), repo.private),
+                                url: () => apiURL(apiPathFunc(child.path, true)),
                                 onload: () => {
                                     if (location.hash && child.path == location.hash.substring(1)) {
                                         data.active = child.path;

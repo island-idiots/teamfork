@@ -1173,6 +1173,33 @@ const utils = {
         return identifier[0].toUpperCase();
     },
 
+    /**
+     * Returns the name of a role `author` holds on `projectId` (or a global
+     * role if they hold none there), for use as a post author badge - e.g.
+     * "Project Manager" next to a discussion/comment author's name.
+     *
+     * Expects `author` to have been fetched with its
+     * `projectRoles_via_user.role` expanded (see defaultDiscussionExpand /
+     * defaultCommentExpand).
+     *
+     * @param  {Object} author
+     * @param  {string} [projectId] defaults to the active project
+     * @return {string}
+     */
+    authorRoleLabel(author, projectId) {
+        projectId = projectId || app.store.activeProject?.id;
+
+        const roles = author?.expand?.projectRoles_via_user || [];
+        if (!roles.length) {
+            return "";
+        }
+
+        const onProject = projectId ? roles.find((pr) => pr.project == projectId) : null;
+        const global = roles.find((pr) => !pr.project);
+
+        return (onProject || global)?.expand?.role?.name || "";
+    },
+
     // ---------------------------------------------------------------
 
     imageExtensions: [".jpg", ".jpeg", ".png", ".svg", ".gif", ".jfif", ".webp", ".avif"],
@@ -1292,11 +1319,11 @@ const utils = {
     // Default relation expand strings
     // ---------------------------------------------------------------
 
-    defaultUserExpand: "notificationSettings_via_user",
-    defaultProjectExpand: "pinnedDiscussions.author,labels_via_project,categories_via_project,repositories_via_project,links_via_project",
+    defaultUserExpand: "notificationSettings_via_user,projectRoles_via_user.role",
+    defaultProjectExpand: "pinnedDiscussions.author,labels_via_project,categories_via_project,repositories_via_project,links_via_project,projectRoles_via_project.role",
     defaultReleaseExpand: "channel",
-    defaultCommentExpand: "author,commentHistory_via_comment",
-    defaultDiscussionExpand: "author,pinnedComment.author,discussionHistory_via_discussion",
+    defaultCommentExpand: "author,author.projectRoles_via_user.role,commentHistory_via_comment",
+    defaultDiscussionExpand: "author,author.projectRoles_via_user.role,pinnedComment.author,discussionHistory_via_discussion",
     defaultDiscussionNotificationsExpand: "discussion.author,discussion.category.project",
     defaultCommentNotificationsExpand: "comment.author,comment.discussion.category.project",
     defaultReleaseNotificationsExpand: "release.channel.repository.project",

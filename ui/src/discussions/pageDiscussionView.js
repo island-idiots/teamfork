@@ -118,11 +118,6 @@ export function pageDiscussionView(route) {
                                 textContent: "Closed",
                             }),
                             t.span({
-                                hidden: () => !pageData.discussion.private,
-                                className: "label info",
-                                textContent: "Private",
-                            }),
-                            t.span({
                                 hidden: () => !pageData.discussion.locked,
                                 className: "label",
                                 textContent: "Locked",

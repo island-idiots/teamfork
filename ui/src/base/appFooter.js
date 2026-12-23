@@ -43,24 +43,11 @@ export function appFooter() {
                 )
             ),
 
-            // users moderation btn
-            () => {
-                if (!app.store.user?.maintainer) {
-                    return;
-                }
-
-                return t.button(
-                    {
-                        type: "button",
-                        className: "list-item handle",
-                        onclick: () => {
-                            app.modals.openModerationModal();
-                        },
-                    },
-                    t.i({ className: "ri-user-forbid-line", ariaHidden: true }),
-                    t.span({ className: "txt" }, "Users moderation"),
-                );
-            },
+            // users moderation btn - removed: bans is now a superuser-only
+            // collection (see docs/features/project-roles-rbac.md §8), no
+            // role permission covers user moderation anymore, so this was
+            // unreachable for every regular app user. Re-add once/if there's
+            // a dedicated UI story for it.
         ),
         t.nav(
             { className: "links-list credits" },
