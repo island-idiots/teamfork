@@ -287,9 +287,10 @@ func ProjectRoles(app core.App) {
 	// a brand new project starts with zero projectRoles rows, and granting
 	// a role requires manageMembers on that very project - a dead end
 	// nobody but a superuser could ever get out of. Bootstrap it by
-	// granting the creator both Maintainer and Project Manager (the same
-	// pair the migration's legacy carry-over grants), so they have full
-	// capability on the project they just made.
+	// granting the creator Project Manager, the top of the per-project
+	// ladder (see docs/features/project-roles-rbac.md §6) and therefore
+	// sufficient on its own for full capability on the project they just
+	// made - a single row, since a user holds at most one role per project.
 	app.OnRecordCreateRequest("projects").BindFunc(func(e *core.RecordRequestEvent) error {
 		if err := e.Next(); err != nil {
 			return err
@@ -299,25 +300,23 @@ func ProjectRoles(app core.App) {
 			return nil
 		}
 
-		for _, roleName := range []string{RoleMaintainer, RoleProjectManager} {
-			role, err := findRoleByName(e.App, roleName)
-			if err != nil {
-				return fmt.Errorf("failed to find role %q: %w", roleName, err)
-			}
+		role, err := findRoleByName(e.App, RoleProjectManager)
+		if err != nil {
+			return fmt.Errorf("failed to find role %q: %w", RoleProjectManager, err)
+		}
 
-			collection, err := e.App.FindCachedCollectionByNameOrId("projectRoles")
-			if err != nil {
-				return err
-			}
+		collection, err := e.App.FindCachedCollectionByNameOrId("projectRoles")
+		if err != nil {
+			return err
+		}
 
-			pr := core.NewRecord(collection)
-			pr.Set("project", e.Record.Id)
-			pr.Set("user", e.Auth.Id)
-			pr.Set("role", role.Id)
+		pr := core.NewRecord(collection)
+		pr.Set("project", e.Record.Id)
+		pr.Set("user", e.Auth.Id)
+		pr.Set("role", role.Id)
 
-			if err := e.App.Save(pr); err != nil {
-				return fmt.Errorf("failed to auto-grant %q to project creator: %w", roleName, err)
-			}
+		if err := e.App.Save(pr); err != nil {
+			return fmt.Errorf("failed to auto-grant %q to project creator: %w", RoleProjectManager, err)
 		}
 
 		return nil

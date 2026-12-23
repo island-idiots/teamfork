@@ -101,17 +101,19 @@ func TestChannelView(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			// a Project Manager is a member and can manage the repository's
-			// channel records, but still can't view them without
-			// readRepositories.
-			Name:   "project manager without readRepositories",
+			// a custom manageRepositories-only role (the seeded Project
+			// Manager role now also has readRepositories - see
+			// docs/features/project-roles-rbac.md §6) is a member and can
+			// manage the repository's channel records, but still can't
+			// view them without readRepositories.
+			Name:   "manageRepositories-only role without readRepositories",
 			Method: http.MethodGet,
 			URL:    "/api/collections/channels/records/1yauy3teg485wjm",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
@@ -217,9 +219,9 @@ func TestChannelCreate(t *testing.T) {
 			},
 		},
 		{
-			// a bare Project Manager (manageRepositories only) CAN create a
-			// channel in a repository it can't itself read.
-			Name:   "bare Project Manager role (manageRepositories only)",
+			// a custom manageRepositories-only role CAN create a channel in
+			// a repository it can't itself read.
+			Name:   "manageRepositories-only role (no read/write)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/channels/records",
 			Body:   strings.NewReader(`{"name":"test_new2","repository":"dl5gidqxfdkqyhg"}`),
@@ -227,7 +229,7 @@ func TestChannelCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,

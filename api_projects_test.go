@@ -162,8 +162,10 @@ func TestProjectCreate(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				// the creator should be auto-granted Maintainer+Project Manager
-				// on their own new project and auto-subscribed to it
+				// the creator should be auto-granted Project Manager (the
+				// top of the per-project ladder, so a single role is
+				// enough - see docs/features/project-roles-rbac.md §6) on
+				// their own new project and auto-subscribed to it
 				creator, err := app.FindFirstRecordByFilter("users", "email={:email}", dbx.Params{"email": "test@example.com"})
 				if err != nil {
 					t.Fatal(err)
@@ -173,8 +175,8 @@ func TestProjectCreate(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if totalCreatorRoles != 2 {
-					t.Fatalf("Expected the creator to be granted 2 roles on the new project, got %d", totalCreatorRoles)
+				if totalCreatorRoles != 1 {
+					t.Fatalf("Expected the creator to be granted 1 role on the new project, got %d", totalCreatorRoles)
 				}
 
 				_, err = app.FindFirstRecordByFilter("notificationSettings", "user={:user} && projects.id ?= {:newProjectId}", dbx.Params{
@@ -213,21 +215,21 @@ func TestProjectCreate(t *testing.T) {
 				"*":                          0,
 				"OnRecordCreateRequest":      1,
 				"OnRecordEnrich":             1,
-				"OnModelCreate":              9, // project + 2 creator projectRoles (Maintainer+Project Manager) + 6 default categories/labels
-				"OnModelCreateExecute":       9,
-				"OnModelAfterCreateSuccess":  9,
-				"OnRecordCreate":             9,
-				"OnRecordCreateExecute":      9,
-				"OnRecordAfterCreateSuccess": 9,
+				"OnModelCreate":              8, // project + 1 creator projectRole (Project Manager) + 6 default categories/labels
+				"OnModelCreateExecute":       8,
+				"OnModelAfterCreateSuccess":  8,
+				"OnRecordCreate":             8,
+				"OnRecordCreateExecute":      8,
+				"OnRecordAfterCreateSuccess": 8,
 				// ---
-				"OnModelValidate":            11, // create + 2 notificationSettings auto-watch updates (one per granted projectRoles row) + 6 default categories/labels
-				"OnRecordValidate":           11,
-				"OnModelUpdate":              2,
-				"OnModelUpdateExecute":       2,
-				"OnModelAfterUpdateSuccess":  2,
-				"OnRecordUpdate":             2,
-				"OnRecordUpdateExecute":      2,
-				"OnRecordAfterUpdateSuccess": 2,
+				"OnModelValidate":            9, // create + 1 notificationSettings auto-watch update (for the granted projectRoles row) + 6 default categories/labels
+				"OnRecordValidate":           9,
+				"OnModelUpdate":              1,
+				"OnModelUpdateExecute":       1,
+				"OnModelAfterUpdateSuccess":  1,
+				"OnRecordUpdate":             1,
+				"OnRecordUpdateExecute":      1,
+				"OnRecordAfterUpdateSuccess": 1,
 			},
 		},
 		{
@@ -393,12 +395,12 @@ func TestProjectDelete(t *testing.T) {
 			ExpectedEvents: map[string]int{
 				"*":                          0,
 				"OnRecordDeleteRequest":      1,
-				"OnModelDelete":              21, // cascade deleted rels
-				"OnModelDeleteExecute":       21,
-				"OnModelAfterDeleteSuccess":  21,
-				"OnRecordDelete":             21,
-				"OnRecordDeleteExecute":      21,
-				"OnRecordAfterDeleteSuccess": 21,
+				"OnModelDelete":              19, // cascade deleted rels
+				"OnModelDeleteExecute":       19,
+				"OnModelAfterDeleteSuccess":  19,
+				"OnRecordDelete":             19,
+				"OnRecordDeleteExecute":      19,
+				"OnRecordAfterDeleteSuccess": 19,
 				// rels cascade (home sorted projects + notificationSettings)
 				"OnRecordUpdate":             3,
 				"OnRecordUpdateExecute":      3,

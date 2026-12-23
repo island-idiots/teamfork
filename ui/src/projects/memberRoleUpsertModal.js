@@ -2,22 +2,25 @@ window.app = window.app || {};
 window.app.modals = window.app.modals || {};
 
 /**
- * Opens the role checklist for a single user on a single project (or, when
- * `project` is omitted/null, the user's project-less/global roles).
+ * Opens the role picker for a single user on a single project (or, when
+ * `project` is omitted/null, the user's project-less/global role). A user
+ * holds at most one role per project (and, independently, at most one
+ * global role) - see docs/features/project-roles-rbac.md §2/§4.2 - so this
+ * is a single-select, not a checklist.
  *
- * Which checkboxes are actually toggleable depends on the signed-in user's
- * own permissions (see docs/features/project-roles-rbac.md §4.2):
+ * Which options are actually selectable depends on the signed-in user's own
+ * permissions (see docs/features/project-roles-rbac.md §4.2):
  * - holding manageMembers on `project` (or grantGlobalRoles when `project`
- *   is null) unlocks every role.
+ *   is null) unlocks every role, including removing the user entirely.
  * - holding only the global assignProjectManagers grant (per-project mode
- *   only) unlocks just the "Project Manager" role - every other checkbox
- *   is shown but disabled.
- * - otherwise every checkbox is disabled (read-only view).
+ *   only) unlocks just the "Project Manager" option - every other option
+ *   (including removal) is shown but disabled.
+ * - otherwise every option is disabled (read-only view).
  *
  * @example
  * ```js
  * app.modals.openMemberRoleUpsert(user, project)
- * app.modals.openMemberRoleUpsert(user, null) // global roles
+ * app.modals.openMemberRoleUpsert(user, null) // global role
  * ```
  *
  * @param {Object}      user
@@ -31,7 +34,7 @@ window.app.modals.openMemberRoleUpsert = function(user, project, modalSettings =
     onbeforeclose: null, // function(el) {},
     onafterclose: null, // function(el) {},
     // record specific events
-    onsave: null, // function(user, projectRoleRows) {},
+    onsave: null, // function(user, projectRoleRowOrNull) {},
 }) {
     app.store.errors = null; // reset
 
@@ -42,6 +45,8 @@ window.app.modals.openMemberRoleUpsert = function(user, project, modalSettings =
     app.modals.open(modal);
 };
 
+const NO_ROLE = ""; // sentinel for "remove from project" / "no global role"
+
 function memberRoleUpsertModal(user, project, modalSettings) {
     const formId = "memberRoleModal" + app.utils.randomString();
 
@@ -51,15 +56,15 @@ function memberRoleUpsertModal(user, project, modalSettings) {
         isLoading: true,
         isSaving: false,
         catalogRoles: [],
-        originalRows: [],
-        selectedRoleIds: new Set(),
+        originalRow: null,
+        selectedRoleId: NO_ROLE,
         get canManageAny() {
             return project
                 ? app.store.hasProjectPermission("manageMembers", project.id)
                 : app.store.hasGlobalPermission("grantGlobalRoles");
         },
         // per-project only: a global assignProjectManagers grant lets its
-        // holder toggle *just* the Project Manager role, even without
+        // holder select *just* the Project Manager role, even without
         // manageMembers on this specific project
         get canOnlyAssignProjectManager() {
             return !!project
@@ -67,47 +72,54 @@ function memberRoleUpsertModal(user, project, modalSettings) {
                 && app.store.hasGlobalPermission("assignProjectManagers");
         },
         get hasChanges() {
-            if (modalData.selectedRoleIds.size != modalData.originalRows.length) {
-                return true;
-            }
-            return modalData.originalRows.some((r) => !modalData.selectedRoleIds.has(r.role));
+            return modalData.selectedRoleId != (modalData.originalRow?.role || NO_ROLE);
         },
         get isBusy() {
             return modalData.isLoading || modalData.isSaving;
         },
     });
 
-    function canToggle(role) {
+    function canSelect(roleId) {
         if (modalData.canManageAny) {
             return true;
         }
-        return modalData.canOnlyAssignProjectManager && role.name == "Project Manager";
+
+        if (!modalData.canOnlyAssignProjectManager || roleId == NO_ROLE) {
+            return false;
+        }
+
+        const role = modalData.catalogRoles.find((r) => r.id == roleId);
+        return role?.name == "Project Manager";
     }
 
     async function init() {
         modalData.isLoading = true;
 
         try {
-            const [roles, rows] = await Promise.all([
+            const [roles, row] = await Promise.all([
                 app.utils.loadRolesCatalog(),
-                app.pb.collection("projectRoles").getFullList({
-                    filter: app.pb.filter("project={:project} && user={:user}", {
+                app.pb.collection("projectRoles").getFirstListItem(
+                    app.pb.filter("project={:project} && user={:user}", {
                         project: project?.id || "",
                         user: user.id,
                     }),
-                    requestKey: formId + ":rows",
+                    { requestKey: formId + ":row" },
+                ).catch((err) => {
+                    if (err?.status == 404) {
+                        return null;
+                    }
+                    throw err;
                 }),
             ]);
 
-            // always keep whatever role(s) the user already holds visible/
+            // always keep whatever role the user already holds selectable/
             // removable here, even if it'd otherwise be filtered out of the
             // picker (e.g. a global-only role somehow assigned per-project)
-            const heldRoleIds = new Set(rows.map((r) => r.role));
             modalData.catalogRoles = project
-                ? roles.filter((r) => heldRoleIds.has(r.id) || !app.utils.isRoleGlobalOnly(r))
-                : roles.filter((r) => heldRoleIds.has(r.id) || app.utils.isRoleGlobalMeaningful(r));
-            modalData.originalRows = rows;
-            modalData.selectedRoleIds = new Set(rows.map((r) => r.role));
+                ? roles.filter((r) => r.id == row?.role || !app.utils.isRoleGlobalOnly(r))
+                : roles.filter((r) => r.id == row?.role || app.utils.isRoleGlobalMeaningful(r));
+            modalData.originalRow = row;
+            modalData.selectedRoleId = row?.role || NO_ROLE;
 
             modalData.isLoading = false;
         } catch (err) {
@@ -119,19 +131,12 @@ function memberRoleUpsertModal(user, project, modalSettings) {
         }
     }
 
-    function toggleRole(role) {
-        if (!canToggle(role)) {
+    function selectRole(roleId) {
+        if (!canSelect(roleId)) {
             return;
         }
 
-        if (modalData.selectedRoleIds.has(role.id)) {
-            modalData.selectedRoleIds.delete(role.id);
-        } else {
-            modalData.selectedRoleIds.add(role.id);
-        }
-
-        // force reactive update (Set mutations aren't tracked in place)
-        modalData.selectedRoleIds = new Set(modalData.selectedRoleIds);
+        modalData.selectedRoleId = roleId;
     }
 
     async function save() {
@@ -142,21 +147,25 @@ function memberRoleUpsertModal(user, project, modalSettings) {
         modalData.isSaving = true;
 
         try {
-            const newRels = [];
-            for (const roleId of modalData.selectedRoleIds) {
-                const existing = modalData.originalRows.find((r) => r.role == roleId);
-                newRels.push(existing || {
+            let savedRow = null;
+
+            if (modalData.selectedRoleId == NO_ROLE) {
+                await app.pb.collection("projectRoles").delete(modalData.originalRow.id);
+            } else if (modalData.originalRow) {
+                savedRow = await app.pb.collection("projectRoles").update(modalData.originalRow.id, {
+                    role: modalData.selectedRoleId,
+                });
+            } else {
+                savedRow = await app.pb.collection("projectRoles").create({
                     project: project?.id || "",
                     user: user.id,
-                    role: roleId,
+                    role: modalData.selectedRoleId,
                 });
             }
 
-            await app.saveRelations("projectRoles", modalData.originalRows, newRels);
+            modalSettings.onsave?.(user, savedRow);
 
-            modalSettings.onsave?.(user, newRels);
-
-            app.toasts.success(`Updated roles for ${user.username}.`);
+            app.toasts.success(`Updated role for ${user.username}.`);
 
             modalData.isSaving = false;
 
@@ -204,7 +213,7 @@ function memberRoleUpsertModal(user, project, modalSettings) {
                 });
             },
             onafterclose: (el) => {
-                app.pb.cancelRequest(formId + ":rows");
+                app.pb.cancelRequest(formId + ":row");
                 modalSettings.onafterclose?.(el);
                 el?.remove();
             },
@@ -213,7 +222,7 @@ function memberRoleUpsertModal(user, project, modalSettings) {
             { className: "modal-header" },
             t.h5(
                 { className: "modal-title inline-flex" },
-                t.span({ className: "txt" }, () => project ? "Project roles for" : "Global roles for"),
+                t.span({ className: "txt" }, () => project ? "Project role for" : "Global role for"),
                 app.components.userAvatar({ user: user, className: "xs" }),
                 t.span({ className: "txt" }, user.username),
             ),
@@ -254,34 +263,54 @@ function memberRoleUpsertModal(user, project, modalSettings) {
                     return;
                 }
 
+                function radioItem(roleId, name, summary) {
+                    const radioId = formId + "." + (roleId || "none");
+                    const selectable = canSelect(roleId);
+
+                    return t.div(
+                        { className: "list-item" },
+                        t.input({
+                            id: radioId,
+                            type: "radio",
+                            name: formId + ".role",
+                            disabled: () => !selectable,
+                            checked: () => modalData.selectedRoleId == roleId,
+                            onchange: () => selectRole(roleId),
+                        }),
+                        t.label(
+                            {
+                                htmlFor: radioId,
+                                className: "flex-fill",
+                            },
+                            t.strong({ className: "name" }, name),
+                            () => {
+                                if (!summary) {
+                                    return;
+                                }
+                                return t.div({ className: "txt-sm txt-hint" }, summary);
+                            },
+                        ),
+                    );
+                }
+
                 return t.div(
                     { className: "list sm member-role-list" },
-                    modalData.catalogRoles.map((role) => {
-                        const checkboxId = formId + "." + role.id;
-                        const toggleable = canToggle(role);
+                    () => {
+                        // only a full manageMembers/grantGlobalRoles holder
+                        // can remove the role entirely - a restricted
+                        // assignProjectManagers-only holder can only ever
+                        // add/replace with Project Manager
+                        if (!modalData.canManageAny && !modalData.originalRow) {
+                            return;
+                        }
 
-                        return t.div(
-                            { className: "list-item" },
-                            t.input({
-                                id: checkboxId,
-                                type: "checkbox",
-                                className: "switch",
-                                disabled: () => !toggleable,
-                                checked: () => modalData.selectedRoleIds.has(role.id),
-                                onchange: () => toggleRole(role),
-                            }),
-                            t.label(
-                                {
-                                    htmlFor: checkboxId,
-                                    className: "flex-fill",
-                                },
-                                t.strong({ className: "name" }, role.name),
-                                t.div(
-                                    { className: "txt-sm txt-hint" },
-                                    app.utils.rolePermissionsSummary(role),
-                                ),
-                            ),
+                        return radioItem(
+                            NO_ROLE,
+                            project ? "No role (remove from project)" : "No global role",
                         );
+                    },
+                    modalData.catalogRoles.map((role) => {
+                        return radioItem(role.id, role.name, app.utils.rolePermissionsSummary(role));
                     }),
                 );
             },

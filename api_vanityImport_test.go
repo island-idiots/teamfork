@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"ganigeorgiev.com/bugstage/bugstage/hooks"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
@@ -55,6 +56,10 @@ func TestVanityImport(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
+			// a custom manageRepositories-only role (the seeded Project
+			// Manager role now also has readRepositories - see
+			// docs/features/project-roles-rbac.md §6) is a project member
+			// without readRepositories.
 			Name:   "with go-get=1 as a project member without readRepositories",
 			Method: http.MethodGet,
 			URL:    "/project_a/a-repo1?go-get=1",
@@ -62,7 +67,7 @@ func TestVanityImport(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", "Project Manager")
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,

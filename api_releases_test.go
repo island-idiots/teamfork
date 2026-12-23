@@ -145,17 +145,19 @@ func TestReleaseView(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			// a bare Project Manager (manageRepositories, no
-			// readRepositories) CAN view the release record even though
-			// it can't read the underlying repository content.
-			Name:   "bare Project Manager role can view a non-draft release without readRepositories",
+			// a custom manageRepositories-only role CAN view the release
+			// record even though it can't read the underlying repository
+			// content (the seeded Project Manager role now also has
+			// readRepositories - see docs/features/project-roles-rbac.md
+			// §6 - so this needs a custom role to actually isolate it).
+			Name:   "manageRepositories-only role can view a non-draft release without readRepositories",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/atx2z6zdyt5pp0o",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,
@@ -172,14 +174,14 @@ func TestReleaseView(t *testing.T) {
 		{
 			// same, for a draft release - manageRepositories bypasses the
 			// draft=false branch entirely.
-			Name:   "bare Project Manager role can view a draft release",
+			Name:   "manageRepositories-only role can view a draft release",
 			Method: http.MethodGet,
 			URL:    "/api/collections/releases/records/ydksb14bz6o16q5",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,

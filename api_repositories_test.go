@@ -132,16 +132,19 @@ func TestRepositoryView(t *testing.T) {
 			ExpectedEvents:  map[string]int{"*": 0},
 		},
 		{
-			// a Project Manager (manageRepositories) is a member and can
+			// a custom manageRepositories-only role (the seeded Project
+			// Manager role now also has readRepositories, per the
+			// Member<Maintainer<Project Manager permission ladder - see
+			// docs/features/project-roles-rbac.md §6) is a member and can
 			// manage the repo record, but still can't view its content.
-			Name:   "project manager without readRepositories",
+			Name:   "manageRepositories-only role without readRepositories",
 			Method: http.MethodGet,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Headers: map[string]string{
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory:  setupTestApp,
 			ExpectedStatus:  404,
@@ -294,10 +297,12 @@ func TestRepositoryCreate(t *testing.T) {
 			},
 		},
 		{
-			// a bare Project Manager (manageRepositories only) CAN create
-			// the record even though they can't read/push the result - the
-			// "creates a repo nobody can see yet" interaction from §6/§10.
-			Name:   "bare Project Manager role (manageRepositories only)",
+			// a custom manageRepositories-only role CAN create the record
+			// even though they can't read/push the result - the "creates a
+			// repo nobody can see yet" interaction from §6/§10 (no longer
+			// demonstrable with the seeded Project Manager role itself,
+			// since it now also grants readRepositories/writeRepositories).
+			Name:   "manageRepositories-only role (no read/write)",
 			Method: http.MethodPost,
 			URL:    "/api/collections/repositories/records",
 			Body:   strings.NewReader(`{"name":"test_new2","project":"98k12q3whuqz6bh"}`),
@@ -305,7 +310,7 @@ func TestRepositoryCreate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "98k12q3whuqz6bh", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
@@ -504,9 +509,9 @@ func TestRepositoryUpdate(t *testing.T) {
 			},
 		},
 		{
-			// a bare Project Manager (manageRepositories, no
-			// readRepositories) CAN rename a repo record it can't itself see.
-			Name:   "bare Project Manager role can manage without readRepositories",
+			// a custom manageRepositories-only role CAN rename a repo
+			// record it can't itself see.
+			Name:   "manageRepositories-only role can manage without readRepositories",
 			Method: http.MethodPatch,
 			URL:    "/api/collections/repositories/records/dl5gidqxfdkqyhg",
 			Body:   strings.NewReader(`{"name":"updated2"}`),
@@ -514,7 +519,7 @@ func TestRepositoryUpdate(t *testing.T) {
 				"Authorization": getAuthToken(t, "users", "regular1@example.com"),
 			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				grantRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.RoleProjectManager)
+				grantCustomRole(t, app, "regular1@example.com", "kbsa9ch7hwyx0ck", hooks.PermManageRepositories)
 			},
 			TestAppFactory: setupTestApp,
 			ExpectedStatus: 200,

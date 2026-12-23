@@ -83,7 +83,10 @@ func init() {
 			&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
 		)
 
-		projectRoles.AddIndex("idx_projectRoles_unique", true, "project, user, role", "")
+		// at most one role per user per project (and, independently, at
+		// most one project-less/global role per user) - see
+		// docs/features/project-roles-rbac.md §2/§4.2
+		projectRoles.AddIndex("idx_projectRoles_unique", true, "project, user", "")
 
 		if err := app.Save(projectRoles); err != nil {
 			return err
@@ -110,8 +113,13 @@ func init() {
 			return err
 		}
 
+		// the top of the per-project ladder: includes everything Maintainer
+		// grants plus its own management permissions (see
+		// docs/features/project-roles-rbac.md §3/§6 - permissions are baked
+		// in by hand, not dynamically inherited)
 		projectManagerRole, err := seed(
 			"Project Manager",
+			"readRepositories", "writeRepositories",
 			"manageRepositories", "manageDiscussions", "manageMembers", "manageProjectSettings",
 		)
 		if err != nil {
@@ -122,7 +130,8 @@ func init() {
 		if err != nil {
 			return err
 		}
-		_ = memberRole // seeded for catalog completeness, not assigned by this migration
+		_ = memberRole     // seeded for catalog completeness, not assigned by this migration
+		_ = maintainerRole // seeded for catalog completeness, not assigned by this migration (Project Manager now includes its permissions)
 
 		// 4. carry over existing maintainer=true users so nobody loses access
 		// -----------------------------------------------------------------
@@ -151,9 +160,11 @@ func init() {
 			}
 
 			for _, project := range projects {
-				if err := grant(project.Id, user.Id, maintainerRole.Id); err != nil {
-					return fmt.Errorf("failed to grant Maintainer to user %q on project %q: %w", user.Id, project.Id, err)
-				}
+				// Project Manager now includes full repository read/write
+				// (the top of the per-project ladder, see §6), so a single
+				// grant preserves everything maintainer=true used to cover -
+				// and the one-role-per-project unique index wouldn't allow
+				// also granting Maintainer here anyway
 				if err := grant(project.Id, user.Id, projectManagerRole.Id); err != nil {
 					return fmt.Errorf("failed to grant Project Manager to user %q on project %q: %w", user.Id, project.Id, err)
 				}
