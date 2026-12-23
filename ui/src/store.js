@@ -1,10 +1,10 @@
 import { getTokenPayload } from "pocketbase";
 
-const notifyChannel = new BroadcastChannel("bugstageTabsSync");
+const notifyChannel = new BroadcastChannel("teamforkTabsSync");
 
-const SETTINGS_STORAGE_KEY = "bugstageSettings";
-const COLOR_SCHEME_STORAGE_KEY = "bugstageColorScheme";
-const FILE_TOKEN_STORAGE_KEY = "bugstageLastFileToken";
+const SETTINGS_STORAGE_KEY = "teamforkSettings";
+const COLOR_SCHEME_STORAGE_KEY = "teamforkColorScheme";
+const FILE_TOKEN_STORAGE_KEY = "teamforkLastFileToken";
 
 window.app = window.app || {};
 window.app.store = store({
@@ -111,8 +111,8 @@ window.app.store = store({
 
     title: "",
     suffixTitle: "",
-    favicon: "/@static/images/bugstage_favicon.png",
-    faviconNotification: "/@static/images/bugstage_favicon_notification.png",
+    favicon: "/@static/images/teamfork_favicon.png",
+    faviconNotification: "/@static/images/teamfork_favicon_notification.png",
 
     _mediaColorScheme: "",
     userColorScheme: window.localStorage.getItem(COLOR_SCHEME_STORAGE_KEY) || "",
@@ -133,8 +133,8 @@ window.app.store = store({
         //   isActive: null, // (el, href) => {}
         // }
         {
-            href: import.meta.env.BUGSTAGE_RELEASES,
-            label: `BugStage ${import.meta.env.BUGSTAGE_VERSION}`,
+            href: import.meta.env.TEAMFORK_RELEASES,
+            label: `TeamFork ${import.meta.env.TEAMFORK_VERSION}`,
         },
     ],
 
@@ -357,7 +357,7 @@ watch(() => app.store.page && app.store.activeProject?.accentColor, (newColor) =
 // sync favicon
 let linkFavicon;
 watch(() => {
-    linkFavicon = linkFavicon || document.head.querySelector("#bugstage-favicon");
+    linkFavicon = linkFavicon || document.head.querySelector("#teamfork-favicon");
     if (!linkFavicon) {
         console.warn("missing favicon link element")
         return

@@ -28,12 +28,12 @@ import (
 func GitOverHTTP(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		// note: this timeout applies in addition to the se.Server configuration
-		maxExecTimeSec := cast.ToInt64(os.Getenv("BUGSTAGE_SMART_HTTP_MAX_EXEC_TIME"))
+		maxExecTimeSec := cast.ToInt64(os.Getenv("TEAMFORK_SMART_HTTP_MAX_EXEC_TIME"))
 		if maxExecTimeSec <= 0 {
 			maxExecTimeSec = 150
 		}
 
-		maxWorkers := cast.ToInt64(os.Getenv("BUGSTAGE_SMART_HTTP_MAX_WORKERS"))
+		maxWorkers := cast.ToInt64(os.Getenv("TEAMFORK_SMART_HTTP_MAX_WORKERS"))
 		if maxWorkers <= 0 {
 			maxWorkers = max(1, int64(runtime.GOMAXPROCS(0)-1))
 		}

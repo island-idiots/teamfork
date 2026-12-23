@@ -1,4 +1,4 @@
-package bugstage
+package teamfork
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"github.com/TrenholmeC/teamfork/hooks"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"

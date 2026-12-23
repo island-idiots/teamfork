@@ -1,11 +1,11 @@
-package bugstage
+package teamfork
 
 import (
 	"net/http"
 	"strings"
 	"testing"
 
-	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"github.com/TrenholmeC/teamfork/hooks"
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tests"

@@ -1,31 +1,31 @@
-# Spec: Mirroring a GitHub Org's Repos into BugStage Projects via a GitHub App
+# Spec: Mirroring a GitHub Org's Repos into TeamFork Projects via a GitHub App
 
 Status: Implemented (backend; UI not yet built)
 Date: 2026-12-22
 
 ## 1. Summary
 
-A BugStage instance connects to a single GitHub org via a single GitHub App,
+A TeamFork instance connects to a single GitHub org via a single GitHub App,
 configured entirely through instance environment variables — no database
 record represents the connection at all. That one org is the instance's
 single source of mirrorable repos — any project can pick repos from it and
-import them in as BugStage `repositories`, grouping that org's repos across
+import them in as TeamFork `repositories`, grouping that org's repos across
 whichever projects make sense. This is one-way, pull-only mirroring
-(GitHub → BugStage). There is no outbound sync — BugStage never pushes to
+(GitHub → TeamFork). There is no outbound sync — TeamFork never pushes to
 GitHub, and does not need to be reachable from the public internet to
 operate.
 
 ## 2. Goals
 
-- One GitHub App + one org installation per BugStage instance, configured
+- One GitHub App + one org installation per TeamFork instance, configured
   entirely via env vars — not a per-project resource, and not a database
   record at all.
 - **Any** project can import repos from that org — multiple projects can
   group different repos (or even the same repo, independently) from the
   same org.
-- Setup requires no inbound HTTP surface from BugStage: no webhook endpoint,
+- Setup requires no inbound HTTP surface from TeamFork: no webhook endpoint,
   no OAuth-style redirect/callback endpoint. Every interaction with GitHub is
-  an outbound call BugStage initiates. This lets BugStage run on a fully
+  an outbound call TeamFork initiates. This lets TeamFork run on a fully
   local/private instance with no public ingress.
 - A maintainer can pick specific repos from the org to import into any
   project; each becomes a `repositories` record kept up to date by
@@ -39,7 +39,7 @@ operate.
 
 ## 3. Non-goals (out of scope for this spec)
 
-- Outbound mirroring (BugStage → GitHub/GitLab) — a separate concern, not
+- Outbound mirroring (TeamFork → GitHub/GitLab) — a separate concern, not
   addressed here.
 - More than one GitHub org per instance. If a second org is ever needed,
   that's a deliberate future extension, not something this design leaves a
@@ -47,15 +47,15 @@ operate.
 - Any GitHub webhook integration. No `push`, `installation`, or
   `installation_repositories` event handling. All change detection is via
   polling.
-- Any GitHub OAuth / App-install HTTP callback hosted by BugStage. Installing
+- Any GitHub OAuth / App-install HTTP callback hosted by TeamFork. Installing
   the App and obtaining the installation id happens entirely on github.com;
   an operator copies the installation id into the instance's env config by
   hand.
-- Two-way sync (issues/PRs on GitHub are not reflected into BugStage
+- Two-way sync (issues/PRs on GitHub are not reflected into TeamFork
   discussions).
 - Mirroring tags or releases (every branch is mirrored, see §7.2/§7.3, but
   tags/releases are out of scope for this spec).
-- Making an imported repo writable from BugStage — imports are permanent
+- Making an imported repo writable from TeamFork — imports are permanent
   read-only mirrors of an upstream source (see §7.4).
 - GitLab support.
 
@@ -63,7 +63,7 @@ operate.
 
 - **The GitHub App**: a single, instance-wide GitHub App registration (App
   ID + private key), created manually on github.com and configured into
-  BugStage via environment variables.
+  TeamFork via environment variables.
 - **The installation**: the result of installing the App onto the instance's
   one GitHub org, identified by GitHub's numeric `installation_id`, also
   configured via an env var. There is no database representation of "the
@@ -74,7 +74,7 @@ operate.
 ## 5. Why pure env-var config, and why no webhooks/callbacks
 
 - **One instance-wide App + org, not per-project, not a database record.**
-  BugStage's existing permission model already treats "maintainer" as an
+  TeamFork's existing permission model already treats "maintainer" as an
   instance-wide role (see `migrations/1797883116_maintainer_bool_field.go`
   — any maintainer can manage any project's
   `repositories`/`categories`/`labels`), not a per-project one. The GitHub
@@ -88,11 +88,11 @@ operate.
   that added a create/delete/guard-hook surface for information that's
   genuinely static configuration, not applicaton data.
 - **No webhooks.** Accepting a webhook means exposing an inbound HTTP
-  endpoint on the BugStage instance and verifying a signature on every
+  endpoint on the TeamFork instance and verifying a signature on every
   delivery. The instance running this feature may not be reachable from the
   internet at all. Polling trades sync latency for zero inbound surface.
 - **No install/OAuth callback.** Same reasoning — even a browser-mediated
-  redirect still requires BugStage to host a reachable endpoint. Instead, an
+  redirect still requires TeamFork to host a reachable endpoint. Instead, an
   operator performs the GitHub-side steps (install the App on the org, note
   the installation id) entirely on github.com and puts the resulting id into
   the instance's env config directly.
@@ -103,9 +103,9 @@ operate.
 
 | var | notes |
 |---|---|
-| `BUGSTAGE_GITHUB_APP_ID` | the App's numeric ID |
-| `BUGSTAGE_GITHUB_APP_PRIVATE_KEY` | PEM-encoded private key content, generated on the App's GitHub settings page |
-| `BUGSTAGE_GITHUB_INSTALLATION_ID` | the numeric installation id from installing the App on the org (visible in the URL on the org's "Installed GitHub Apps" settings page) |
+| `TEAMFORK_GITHUB_APP_ID` | the App's numeric ID |
+| `TEAMFORK_GITHUB_APP_PRIVATE_KEY` | PEM-encoded private key content, generated on the App's GitHub settings page |
+| `TEAMFORK_GITHUB_INSTALLATION_ID` | the numeric installation id from installing the App on the org (visible in the URL on the org's "Installed GitHub Apps" settings page) |
 
 Read the same way other instance config already is in this codebase (plain
 `os.Getenv`, see `hooks/githubApp.go`, pattern matching
@@ -139,7 +139,7 @@ migration, no stale row to clean up.
 | field | type | notes |
 |---|---|---|
 | `githubFullName` | text | `{org}/{repo}` as it exists on GitHub; non-empty is what marks a repo as a GitHub import |
-| `githubDefaultBranch` | text | the branch BugStage's HEAD points at; every branch is mirrored regardless (see §7.3), this just marks which one is "the" default for display/HEAD purposes |
+| `githubDefaultBranch` | text | the branch TeamFork's HEAD points at; every branch is mirrored regardless (see §7.3), this just marks which one is "the" default for display/HEAD purposes |
 | `importStatus` | select (`importing`, `synced`, `syncing`, `failed`, `access_revoked`) | empty/unset for non-imported repos |
 | `lastSyncedSha` | text | SHA last successfully fetched from GitHub's default branch |
 | `lastSyncedAt` | date | |
@@ -150,7 +150,7 @@ migration, no stale row to clean up.
 Import fields are maintainer-writable only, same rule as the rest of
 `repositories`' `updateRule`. The existing unique index on (`project`,
 `name`) already prevents two repos of the same name in one project, so a
-GitHub repo name colliding with an existing BugStage repo surfaces as a
+GitHub repo name colliding with an existing TeamFork repo surfaces as a
 normal create-time validation error.
 
 ### 6.4 New collection: `githubSyncNotifications`
@@ -186,11 +186,11 @@ notification. `createRule`/`deleteRule`: unset (server-only).
 2. An operator installs the App on the org themselves, entirely on
    github.com, choosing which repos to grant access to.
 3. The App ID, a generated private key, and the resulting installation id
-   are set as `BUGSTAGE_GITHUB_APP_ID` / `BUGSTAGE_GITHUB_APP_PRIVATE_KEY` /
-   `BUGSTAGE_GITHUB_INSTALLATION_ID` in the instance's environment, and the
-   process is (re)started — same deploy workflow as any other BugStage env
+   are set as `TEAMFORK_GITHUB_APP_ID` / `TEAMFORK_GITHUB_APP_PRIVATE_KEY` /
+   `TEAMFORK_GITHUB_INSTALLATION_ID` in the instance's environment, and the
+   process is (re)started — same deploy workflow as any other TeamFork env
    var.
-4. On startup, BugStage automatically validates the connection (§6.2):
+4. On startup, TeamFork automatically validates the connection (§6.2):
    mints an installation token, calls `GET /app/installations/{id}` for
    account info, and caches `status: connected` + `accountLogin`. On
    failure (bad id, App not installed there, etc.) it caches `status: error`
@@ -282,12 +282,12 @@ Both no-op immediately if `githubMirroringConfigured()` is false.
 All three are maintainer-only (`hooks/githubMirror.go`'s
 `requireMaintainerAuthMiddleware`, which also allows superuser auth).
 
-### 7.4 Imported repos are read-only in BugStage
+### 7.4 Imported repos are read-only in TeamFork
 
-Since content flows one way (GitHub → BugStage), a local push to an imported
+Since content flows one way (GitHub → TeamFork), a local push to an imported
 repo would silently diverge from the upstream the next time content sync
 runs and force-updates the ref. `readOnlyMirror: true` is checked before
-accepting a push. BugStage's only write-capable git transport is
+accepting a push. TeamFork's only write-capable git transport is
 `git-receive-pack` over SSH (`hooks/gitOverSSH.go`) — the smart HTTP
 transport (`hooks/gitOverHTTP.go`) already only serves `git-upload-pack`
 (read), so no push path exists there to begin with. `serveGitCommand` in
@@ -330,7 +330,7 @@ other notification collections.
   route, no callback route — which removes an entire class of signature-
   verification and CSRF concerns an inbound flow would carry.
 - Installation tokens are minted with the minimum permission set
-  (`Contents: Read-only`, `Metadata: Read-only`) — BugStage never requests
+  (`Contents: Read-only`, `Metadata: Read-only`) — TeamFork never requests
   write access to anything on GitHub for this feature.
 - Rotating/removing the org connection is purely an env-var + restart
   operation — it never calls out to GitHub to uninstall/revoke anything
@@ -344,7 +344,7 @@ other notification collections.
 - **Repo removed from the org's grant, or the installation
   suspended/deleted on GitHub:** caught by the reconciliation cron (§7.3),
   not instantly — there is a window (bounded by the reconciliation interval,
-  or closed early via the on-demand validate endpoint) where BugStage
+  or closed early via the on-demand validate endpoint) where TeamFork
   doesn't yet know access was revoked. Acceptable trade-off for avoiding
   webhooks.
 - **Env vars changed/removed while repos still import:** there's no delete
@@ -353,7 +353,7 @@ other notification collections.
   false` or a failed token mint and flip affected repos to
   `access_revoked` accordingly.
 - **Name collision on import** (GitHub repo name already used by another
-  repo in the same BugStage project): rejected by the existing
+  repo in the same TeamFork project): rejected by the existing
   `(project, name)` unique index at create time; maintainer must rename
   during import.
 - **Same GitHub repo imported into two different projects:** allowed by
@@ -376,7 +376,7 @@ other notification collections.
 - Fully opt-in — existing instances/projects are unaffected until all three
   env vars are configured.
 - Instance-level-feature-flagged by construction: leaving any of
-  `BUGSTAGE_GITHUB_APP_ID`/`BUGSTAGE_GITHUB_APP_PRIVATE_KEY`/`BUGSTAGE_GITHUB_INSTALLATION_ID`
+  `TEAMFORK_GITHUB_APP_ID`/`TEAMFORK_GITHUB_APP_PRIVATE_KEY`/`TEAMFORK_GITHUB_INSTALLATION_ID`
   unset keeps the feature fully dormant (cron jobs and startup check no-op).
 
 ## 13. Decisions log

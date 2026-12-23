@@ -9,7 +9,7 @@ func init() {
 	m.Register(func(app core.App) error {
 		settings := app.Settings()
 
-		settings.Meta.AppName = "BugStage"
+		settings.Meta.AppName = "TeamFork"
 		settings.Meta.HideControls = true
 		settings.Meta.AccentColor = "#cc3d00"
 

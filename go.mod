@@ -1,4 +1,4 @@
-module ganigeorgiev.com/bugstage/bugstage
+module github.com/TrenholmeC/teamfork
 
 go 1.27
 

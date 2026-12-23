@@ -2,11 +2,11 @@ import PocketBase, { ClientResponseError, LocalAuthStore, getTokenPayload } from
 
 window.app = window.app || {};
 window.app.pb = new PocketBase(
-    import.meta.env.BUGSTAGE_BACKEND_URL,
-    new LocalAuthStore("__bugstage_user__"),
+    import.meta.env.TEAMFORK_BACKEND_URL,
+    new LocalAuthStore("__teamfork_user__"),
 );
 
-const X_REQUEST_SOURCE = "BugStageUI"
+const X_REQUEST_SOURCE = "TeamForkUI"
 
 // add UI specific header to all requests
 app.pb.beforeSend = function (url, options) {

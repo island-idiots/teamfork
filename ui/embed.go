@@ -1,4 +1,4 @@
-// Package ui handles the BugStage SPA embedding.
+// Package ui handles the TeamFork SPA embedding.
 package ui
 
 import (

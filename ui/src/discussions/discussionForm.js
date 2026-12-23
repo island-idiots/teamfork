@@ -1,7 +1,7 @@
 window.app = window.app || {};
 window.app.components = window.app.components || {};
 
-const unsavedDiscussionCacheKey = "bugstageUnsavedDiscussion";
+const unsavedDiscussionCacheKey = "teamforkUnsavedDiscussion";
 const suggestionsRequestKey     = "discussionSuggestions";
 
 // note: expect a discussion object populated with its minimal required props (e.g. category)

@@ -5,7 +5,7 @@ import (
 )
 
 // CreateFirstMaintainer creates the first user and grants them the global
-// Admin role when "installing" BugStage, so the instance isn't left with no
+// Admin role when "installing" TeamFork, so the instance isn't left with no
 // one able to create projects or assign roles. The user will have the same
 // email and password as the created superuser.
 func CreateFirstMaintainer(app core.App) {

@@ -1,4 +1,4 @@
-package bugstage
+package teamfork
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"github.com/spf13/cast"
 	"golang.org/x/crypto/ssh"
 
-	"ganigeorgiev.com/bugstage/bugstage/hooks"
+	"github.com/TrenholmeC/teamfork/hooks"
 )
 
 func TestGitRefsList(t *testing.T) {
