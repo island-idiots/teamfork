@@ -54,6 +54,7 @@ import "./repositories/releases/releaseUpsertModal";
 import "./repositories/releases/latestReleaseLabel";
 import "./repositories/repositoriesManageModal";
 import "./repositories/githubImportModal";
+import "./repositories/githubMirrorModal";
 import { appFooter } from "./base/appFooter";
 import { initRouter } from "./router";
 

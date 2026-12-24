@@ -395,7 +395,7 @@ func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdStrin
 
 	gitbackend := backend.New(&repoLoader{app})
 
-	return gitbackend.Serve(
+	serveErr := gitbackend.Serve(
 		ctx,
 		&readWriteNopCloser{ch},
 		&readWriteNopCloser{ch},
@@ -405,6 +405,28 @@ func serveGitCommand(ctx context.Context, app core.App, ch ssh.Channel, cmdStrin
 			URL:         u,
 		},
 	)
+
+	// a successful push to a two-way repo is mirrored on to GitHub - run
+	// out-of-band so a slow/large outbound push doesn't hold the SSH
+	// client's push response open (see
+	// docs/features/github-two-way-mirroring.md §7.2)
+	if serveErr == nil && gitCmd == transport.ReceivePackService && repo.GetString("mirrorDirection") == "twoWay" {
+		repoId := repo.Id
+
+		routine.FireAndForget(func() {
+			fresh, err := app.FindRecordById("repositories", repoId)
+			if err != nil {
+				app.Logger().Error("Failed to reload repository for outbound GitHub push", "repository", repoId, "error", err)
+				return
+			}
+
+			if err := pushAllBranchesToGithub(app, fresh); err != nil {
+				app.Logger().Warn("Outbound GitHub push reported errors", "repository", repoId, "error", err)
+			}
+		})
+	}
+
+	return serveErr
 }
 
 func RepositoriesDir(app core.App) string {
