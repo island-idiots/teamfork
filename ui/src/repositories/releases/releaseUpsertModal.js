@@ -45,6 +45,7 @@ function releaseUpsertModal(repo, idOrRelease, modalSettings) {
     const data = store({
         isLoading: true,
         isSaving: false,
+        isSyncingGithub: false,
         originalRelease: {},
         release: {},
         tags: [],
@@ -347,6 +348,103 @@ function releaseUpsertModal(repo, idOrRelease, modalSettings) {
                         }),
                     ),
                 ),
+                t.div(
+                    { className: "col-sm-8" },
+                    t.div(
+                        { className: "field" },
+                        t.label({ htmlFor: formId + ".name" }, "Title ", t.span({ className: "txt-hint" }, "(optional)")),
+                        t.input({
+                            id: formId + ".name",
+                            type: "text",
+                            name: "name",
+                            value: () => data.release.name || "",
+                            oninput: (e) => data.release.name = e.target.value,
+                        }),
+                    ),
+                ),
+                t.div(
+                    { className: "col-sm-4" },
+                    t.div(
+                        { className: "field" },
+                        t.input({
+                            id: formId + ".prerelease",
+                            type: "checkbox",
+                            name: "prerelease",
+                            checked: () => !!data.release.prerelease,
+                            onchange: (e) => data.release.prerelease = e.target.checked,
+                        }),
+                        t.label({ htmlFor: formId + ".prerelease" }, "Prerelease"),
+                    ),
+                ),
+                () => {
+                    if (!data.release.githubReleaseId) {
+                        return;
+                    }
+
+                    const statusColor = {
+                        synced:   "success",
+                        failed:   "warning",
+                        conflict: "danger",
+                    }[data.release.githubSyncStatus] || "";
+
+                    return t.div(
+                        { className: "col-sm-12" },
+                        t.div(
+                            { className: "field github-release-sync-status flex gap-5 align-items-center" },
+                            t.i({ className: "ri-github-fill", ariaHidden: true }),
+                            t.span(
+                                { className: () => `label sm ${statusColor}` },
+                                () => data.release.githubSyncStatus || "github",
+                            ),
+                            () => {
+                                if (!data.release.githubSyncedAt) {
+                                    return;
+                                }
+                                return t.span(
+                                    { className: "txt-sm txt-hint" },
+                                    () => "Synced " + app.utils.sinceNow(data.release.githubSyncedAt),
+                                );
+                            },
+                            t.button(
+                                {
+                                    type: "button",
+                                    className: () => `btn sm secondary transparent m-l-auto ${data.isSyncingGithub ? "loading" : ""}`,
+                                    disabled: () => data.isSyncingGithub,
+                                    onclick: async () => {
+                                        data.isSyncingGithub = true;
+                                        try {
+                                            const updated = await app.pb.send(
+                                                `/api/github/releases/${data.release.id}/sync`,
+                                                { method: "POST" },
+                                            );
+                                            Object.assign(data.release, updated);
+                                            Object.assign(data.originalRelease, updated);
+                                            app.toasts.success("Synced with GitHub.", { key: formId });
+                                        } catch (err) {
+                                            if (!err?.isAbort) {
+                                                app.checkApiError(err, false);
+                                                app.toasts.error(err.message, { key: formId });
+                                            }
+                                        } finally {
+                                            data.isSyncingGithub = false;
+                                        }
+                                    },
+                                },
+                                t.i({ className: "ri-refresh-line", ariaHidden: true }),
+                                t.span({ className: "txt" }, "Sync now"),
+                            ),
+                        ),
+                        () => {
+                            if (!data.release.githubSyncError) {
+                                return;
+                            }
+                            return t.p(
+                                { className: "txt-sm txt-danger m-t-5" },
+                                data.release.githubSyncError,
+                            );
+                        },
+                    );
+                },
                 t.div(
                     { className: "col-sm-12" },
                     t.div(

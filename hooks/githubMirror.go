@@ -239,6 +239,10 @@ func handleSyncRepositoryNow(e *core.RequestEvent) error {
 		e.App.Logger().Warn("Manual repository sync reported errors", "repository", repo.Id, "error", err)
 	}
 
+	if err := syncRepositoryReleases(e.App, repo, token); err != nil {
+		e.App.Logger().Warn("Manual release sync reported errors", "repository", repo.Id, "error", err)
+	}
+
 	fresh, err := e.App.FindRecordById("repositories", repo.Id)
 	if err != nil {
 		return e.InternalServerError("", err)
@@ -247,11 +251,19 @@ func handleSyncRepositoryNow(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, fresh)
 }
 
-// fetchAllGithubBranches mirrors every branch of fullName into gitRepo,
-// fast-forwarding or force-updating each refs/heads/* ref to match GitHub
-// exactly (including removing local branches deleted upstream). Used for
-// both the initial import and every subsequent content-sync tick - an
-// import is just "fetch everything into an empty repo".
+// fetchAllGithubBranches mirrors every branch and tag of fullName into
+// gitRepo, fast-forwarding or force-updating each refs/heads/*/refs/tags/*
+// ref to match GitHub exactly (including removing local branches/tags
+// deleted upstream). Used for both the initial import and every
+// subsequent content-sync tick - an import is just "fetch everything into
+// an empty repo".
+//
+// Tags are force-fetched the same as branches here, even on a twoWay repo
+// where branches get the more careful remote-tracking-namespace treatment
+// (fetchGithubBranchesIntoRemoteTrackingNamespace) - tags are
+// conventionally immutable once pushed, so there's no real divergence to
+// reconcile the way there is for a branch with two independent authors
+// (see docs/features/github-release-sync.md §7.2, §13).
 //
 // Uses an anonymous (unconfigured/unsaved) remote rather than a named
 // "origin" so this works the same whether or not the repo already has one
@@ -266,10 +278,13 @@ func fetchAllGithubBranches(ctx context.Context, gitRepo *git.Repository, token,
 		return err
 	}
 
-	refSpec := config.RefSpec("+refs/heads/*:refs/heads/*")
+	refSpecs := []config.RefSpec{
+		"+refs/heads/*:refs/heads/*",
+		"+refs/tags/*:refs/tags/*",
+	}
 
 	err = remote.FetchContext(ctx, &git.FetchOptions{
-		RefSpecs: []config.RefSpec{refSpec},
+		RefSpecs: refSpecs,
 		Force:    true,
 		Prune:    true,
 	})
@@ -376,6 +391,13 @@ func runGithubContentSync(app core.App) error {
 	var errs []error
 	for _, repo := range repos {
 		if err := syncRepositoryContentDispatch(app, repo, token); err != nil {
+			errs = append(errs, err)
+		}
+
+		// release sync runs regardless of mirrorDirection - the Releases
+		// API doesn't go through git push/fetch at all (see
+		// docs/features/github-release-sync.md §5)
+		if err := syncRepositoryReleases(app, repo, token); err != nil {
 			errs = append(errs, err)
 		}
 	}
