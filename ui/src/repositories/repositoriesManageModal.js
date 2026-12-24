@@ -148,6 +148,18 @@ function repositoriesManageModal(project, modalSettings) {
         data.repositories = JSON.parse(data.originalRepositoriesHash);
     }
 
+    // applies a server-updated repository to both the editable row and its
+    // originalRepositories snapshot, so GitHub-related actions (sync,
+    // export, two-way toggle) never spuriously mark the form as dirty
+    function applyRepositoryUpdate(repository, updated) {
+        Object.assign(repository, updated);
+
+        const orig = data.originalRepositories.find((r) => r.id == repository.id);
+        if (orig) {
+            Object.assign(orig, updated);
+        }
+    }
+
     const watchers = [
         // normalize repositories order prop
         watch(() => data.repositoriesHash, () => {
@@ -277,6 +289,28 @@ function repositoriesManageModal(project, modalSettings) {
                                     }),
                                 ),
                                 () => {
+                                    if (repository.githubFullName || repository._toDelete || !repository.id) {
+                                        return;
+                                    }
+
+                                    return t.div(
+                                        { className: "field addon" },
+                                        t.button(
+                                            {
+                                                type: "button",
+                                                className: "btn sm secondary transparent",
+                                                ariaLabel: app.attrs.tooltip("Export to GitHub"),
+                                                onclick: () => {
+                                                    app.modals.openGithubMirror(repository, project, {
+                                                        onupdate: (updated) => applyRepositoryUpdate(repository, updated),
+                                                    });
+                                                },
+                                            },
+                                            t.i({ className: "ri-github-fill", ariaHidden: true }),
+                                        ),
+                                    );
+                                },
+                                () => {
                                     if (!repository.githubFullName) {
                                         return;
                                     }
@@ -314,15 +348,7 @@ function repositoriesManageModal(project, modalSettings) {
                                                             `/api/github/repositories/${repository.id}/sync`,
                                                             { method: "POST" },
                                                         );
-                                                        Object.assign(repository, updated);
-
-                                                        // keep the "original" snapshot in sync too, otherwise
-                                                        // the modal would think there are unsaved changes
-                                                        // just from clicking "Sync now"
-                                                        const orig = data.originalRepositories.find((r) => r.id == repository.id);
-                                                        if (orig) {
-                                                            Object.assign(orig, updated);
-                                                        }
+                                                        applyRepositoryUpdate(repository, updated);
 
                                                         app.toasts.success(`Synced "${repository.name}".`, { key: formId });
                                                     } catch (err) {
@@ -340,6 +366,20 @@ function repositoriesManageModal(project, modalSettings) {
                                                 },
                                             },
                                             t.i({ className: "ri-refresh-line", ariaHidden: true }),
+                                        ),
+                                        t.button(
+                                            {
+                                                type: "button",
+                                                className: "btn sm circle secondary transparent",
+                                                ariaLabel: app.attrs.tooltip("GitHub mirror settings"),
+                                                disabled: () => repository._toDelete,
+                                                onclick: () => {
+                                                    app.modals.openGithubMirror(repository, project, {
+                                                        onupdate: (updated) => applyRepositoryUpdate(repository, updated),
+                                                    });
+                                                },
+                                            },
+                                            t.i({ className: "ri-settings-3-line", ariaHidden: true }),
                                         ),
                                     );
                                 },

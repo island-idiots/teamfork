@@ -109,11 +109,14 @@ func GithubMirrorSync(app core.App) {
 		g.POST("/installation/validate", handleValidateInstallation).Bind(requireManageRepositoriesMiddleware())
 		g.GET("/repositories/available", handleListAvailableRepositories).Bind(requireManageRepositoriesMiddleware())
 
-		// this one is tied to an already-imported repository, so it's gated
-		// per-project by manageRepositories instead (checked inside the
-		// handler, since the target project is only known after resolving
-		// the repository by id)
+		// these are tied to an already-existing repository, so they're
+		// gated per-project by manageRepositories instead (checked inside
+		// the handler, since the target project is only known after
+		// resolving the repository by id) - see
+		// docs/features/github-two-way-mirroring.md §9
 		g.POST("/repositories/{id}/sync", handleSyncRepositoryNow)
+		g.POST("/repositories/{id}/mirror-direction", handleSetMirrorDirection)
+		g.POST("/repositories/{id}/export", handleExportRepository)
 
 		return se.Next()
 	})
@@ -232,7 +235,7 @@ func handleSyncRepositoryNow(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to mint installation token", err)
 	}
 
-	if err := syncRepositoryContent(e.App, repo, token); err != nil {
+	if err := syncRepositoryContentDispatch(e.App, repo, token); err != nil {
 		e.App.Logger().Warn("Manual repository sync reported errors", "repository", repo.Id, "error", err)
 	}
 
@@ -372,12 +375,22 @@ func runGithubContentSync(app core.App) error {
 
 	var errs []error
 	for _, repo := range repos {
-		if err := syncRepositoryContent(app, repo, token); err != nil {
+		if err := syncRepositoryContentDispatch(app, repo, token); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// syncRepositoryContentDispatch runs the one-way (force-always-wins) or
+// two-way (per-branch, never-force) content sync depending on the repo's
+// mirrorDirection - see docs/features/github-two-way-mirroring.md §7.3.
+func syncRepositoryContentDispatch(app core.App, repo *core.Record, token string) error {
+	if repo.GetString("mirrorDirection") == "twoWay" {
+		return syncTwoWayRepositoryContent(app, repo, token)
+	}
+	return syncRepositoryContent(app, repo, token)
 }
 
 func syncRepositoryContent(app core.App, repo *core.Record, token string) error {

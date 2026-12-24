@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -77,7 +78,23 @@ func newGithubAppJWT() (string, error) {
 // githubRequest performs an authenticated request against the GitHub REST
 // API and decodes a JSON response into out (when non-nil).
 func githubRequest(ctx context.Context, method, path, bearerToken string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, githubAPIBaseURL+path, nil)
+	return githubRequestWithBody(ctx, method, path, bearerToken, nil, out)
+}
+
+// githubRequestWithBody is githubRequest plus a JSON-encoded request body,
+// for the handful of calls (currently only repo creation - see
+// createGithubRepository) that need to send one.
+func githubRequestWithBody(ctx context.Context, method, path, bearerToken string, body, out any) error {
+	var bodyReader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		bodyReader = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, githubAPIBaseURL+path, bodyReader)
 	if err != nil {
 		return err
 	}
@@ -85,6 +102,9 @@ func githubRequest(ctx context.Context, method, path, bearerToken string, out an
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Authorization", "Bearer "+bearerToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := githubHTTPClient.Do(req)
 	if err != nil {
@@ -92,20 +112,20 @@ func githubRequest(ctx context.Context, method, path, bearerToken string, out an
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return err
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("github api %s %s returned %d: %s", method, path, resp.StatusCode, string(body))
+		return fmt.Errorf("github api %s %s returned %d: %s", method, path, resp.StatusCode, string(respBody))
 	}
 
-	if out == nil || len(body) == 0 {
+	if out == nil || len(respBody) == 0 {
 		return nil
 	}
 
-	return json.Unmarshal(body, out)
+	return json.Unmarshal(respBody, out)
 }
 
 // githubAppInfo mirrors the subset of GET /app we care about - used only
@@ -217,4 +237,26 @@ func listGithubInstallationRepositories(ctx context.Context, installationToken s
 // "x-access-token:{token}@github.com/..." form.
 func githubCloneURL(installationToken, fullName string) string {
 	return fmt.Sprintf("https://x-access-token:%s@github.com/%s.git", installationToken, fullName)
+}
+
+// createGithubRepository creates a brand-new, empty repository under org,
+// for the "export a TeamFork-native repo to GitHub" flow (see
+// docs/features/github-two-way-mirroring.md §7.6). Unlike every other call
+// in this file, this requires the App to hold the organization-level
+// Administration: Read & write permission - the repo-scoped Contents
+// permission used for import/sync doesn't cover repo creation, since there
+// is no existing repo to scope it to until after this call succeeds (see
+// the spec's §6.3).
+func createGithubRepository(ctx context.Context, installationToken, org, name string, private bool) (*githubRepoInfo, error) {
+	body := struct {
+		Name    string `json:"name"`
+		Private bool   `json:"private"`
+	}{Name: name, Private: private}
+
+	info := &githubRepoInfo{}
+	if err := githubRequestWithBody(ctx, http.MethodPost, "/orgs/"+org+"/repos", installationToken, body, info); err != nil {
+		return nil, err
+	}
+
+	return info, nil
 }
