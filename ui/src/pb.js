@@ -56,6 +56,15 @@ app.pb.authStore.onChange((token, record) => {
     if (app.store.user?.id != record?.id) {
         app.pb.realtime.connect();
         app.modals?.close(null, true); // close all modals because currently almost all of them are user specific
+
+        // reset the currently rendered page synchronously, before the
+        // async route re-dispatch (see router.js's watcher) has a chance
+        // to run - otherwise a stale page from the previous identity would
+        // briefly (or, on logout specifically, indefinitely) keep
+        // rendering with now-invalid/cleared data. main.js treats
+        // app.store.page === null as "nothing to show yet" and renders a
+        // loader or the login wall as appropriate instead of blanking out.
+        app.store.page = null;
     }
 
     if (record?.id && app.store.user?.id == record.id) {

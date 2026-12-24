@@ -24,10 +24,14 @@ export function initRouter() {
     });
 }
 
-// re-dispatch the current route as soon as the user authenticates so that
-// the normally guarded route handlers (see below) can load their data
+// re-dispatch the current route on every auth transition - login, so the
+// normally guarded route handlers can load their data, and logout too, so
+// a route that's still accessible to a guest (TEAMFORK_OPEN) correctly
+// recovers its guest-visible content rather than getting stuck on the
+// login wall that pb.js's synchronous app.store.page reset shows in the
+// meantime (see main.js)
 watch(() => !!app.store.user?.id, (isAuthed, wasAuthed) => {
-    if (isAuthed && isAuthed != wasAuthed && app.store._ready) {
+    if (isAuthed != wasAuthed && app.store._ready) {
         initRouter();
     }
 });
@@ -57,8 +61,13 @@ app.routes.blank = function (path, handler) {
     }
 
     routeDefs[path] = async (route) => {
-        // no data is fetched (and the login screen is shown instead) while logged out
-        if (!app.store.user?.id) {
+        // no data is fetched (and the login screen is shown instead) while
+        // logged out, unless this instance allows guest browsing (see
+        // hooks/openProjects.go) - note this only applies to blank routes
+        // (currently just "/", the project list); app.routes.project below
+        // stays fully gated regardless, since nested project content isn't
+        // part of TEAMFORK_OPEN's scope
+        if (!app.store.user?.id && !app.store.teamforkOpen) {
             app.store.page = null;
             return;
         }
@@ -88,8 +97,17 @@ app.routes.blank = function (path, handler) {
  *
  * @param {string} subpath
  * @param {RouteHandler} handler
+ * @param {Object} [opts]
+ * @param {function(): boolean} [opts.guestAllowed] returns whether a
+ *   logged-out visitor should be let through to this specific route's
+ *   handler at all (e.g. () => app.store.teamforkOpen) - omit for routes
+ *   that should always require an account (e.g. anything that creates/
+ *   edits something). This only controls whether the route *runs*; actual
+ *   data visibility (e.g. repo content needing teamforkOpenRepos too) is
+ *   still enforced server-side regardless - letting a route run doesn't by
+ *   itself expose anything the backend wouldn't already return to a guest.
  */
-app.routes.project = function (subpath, handler) {
+app.routes.project = function (subpath, handler, opts = {}) {
     if (app.store._ready) {
         throw new Error("the router is already initialized");
     }
@@ -99,8 +117,10 @@ app.routes.project = function (subpath, handler) {
     }
 
     routeDefs["/{projectName}" + subpath] = async (route) => {
-        // no data is fetched (and the login screen is shown instead) while logged out
-        if (!app.store.user?.id) {
+        // no data is fetched (and the login screen is shown instead) while
+        // logged out, unless this specific route opted into guest access
+        // and this instance allows it (see hooks/openProjects.go)
+        if (!app.store.user?.id && !opts.guestAllowed?.()) {
             app.store.page = null;
             return;
         }
@@ -151,13 +171,20 @@ app.routes.blank("/", (route) => {
     return pageHome(route);
 });
 
+// guestAllowed on teamforkOpen (not teamforkOpenRepos) for the project's
+// default landing page - baseRepositoryPage already degrades gracefully
+// when there are no visible repos (redirects to discussions, or shows a
+// placeholder), the same way it already does for a real logged-in Member
+// without readRepositories. The actual repo *content* stays gated by
+// teamforkOpenRepos at the data layer regardless (hooks/openProjects.go,
+// hooks/gitWebApis.go).
 app.routes.project("", (route) => {
     return pageRepositoryFiles(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/discussions", (route) => {
     return pageDiscussions(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/discussions/new", (route) => {
     return pageDiscussionCreateStep1(route);
@@ -169,24 +196,28 @@ app.routes.project("/discussions/new/{category}", (route) => {
 
 app.routes.project("/discussions/{numberId}", (route) => {
     return pageDiscussionView(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
+// same reasoning as the default "" route above - guestAllowed on
+// teamforkOpen, not teamforkOpenRepos; baseRepositoryPage resolves
+// activeRepository to {} and degrades gracefully regardless of which
+// repo name was requested when none are actually visible to the guest
 app.routes.project("/{repoName}", (route) => {
     return pageRepositoryFiles(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/{repoName}/files/{path...}", (route) => {
     return pageRepositoryFiles(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/{repoName}/commits", (route) => {
     return pageCommits(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/{repoName}/releases", (route) => {
     return pageReleases(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });
 
 app.routes.project("/{repoName}/releases/{tag}", (route) => {
     return pageReleases(route);
-});
+}, { guestAllowed: () => app.store.teamforkOpen });

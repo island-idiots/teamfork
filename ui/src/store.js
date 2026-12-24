@@ -11,6 +11,18 @@ window.app.store = store({
     // flag used to track when the internal bootstrap process is done
     _ready: false,
 
+    // whether this instance has TEAMFORK_OPEN enabled (GET /api/teamfork-open,
+    // loaded once at boot - see main.js) - lets a logged-out visitor browse
+    // the project list, discussions, and other plain-membership-gated
+    // content with baseline Member-equivalent visibility on every project
+    teamforkOpen: false,
+
+    // whether TEAMFORK_OPEN_REPOS is additionally enabled - lets a
+    // logged-out visitor read repository content (code, non-draft
+    // releases) too, which plain TEAMFORK_OPEN alone doesn't grant (Member
+    // itself doesn't hold readRepositories either)
+    teamforkOpenRepos: false,
+
     // the current authenticated user
     user: null,
 

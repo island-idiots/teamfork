@@ -96,8 +96,25 @@ document.body.prepend(t.main(
         }
     },
     (el) => {
-        if (!app.store.user?.id) {
-            return pageLogin();
+        // app.store.page === null means "nothing to show yet": either a
+        // route handler explicitly gated itself out because this visitor
+        // isn't allowed through (see router.js - not a blanket "logged
+        // out" check, since a guest IS let through to specific routes when
+        // TEAMFORK_OPEN is enabled), or an auth transition (login/logout)
+        // just reset it synchronously and the async re-dispatch hasn't
+        // repopulated it yet (see pb.js's authStore.onChange). Which of
+        // those it is depends on whether a user is currently signed in:
+        // show the login wall if not, or a loader (never blank, and never
+        // the *previous* identity's stale page) if so, while that
+        // re-dispatch is in flight. Before any route has run at all, page
+        // is still its default (non-null) loading placeholder, so this
+        // branch doesn't apply yet and simply falls through to that.
+        if (app.store.page === null) {
+            if (!app.store.user?.id) {
+                return pageLogin();
+            }
+
+            return t.div({ className: "txt-center" }, t.span({ className: "loader lg" }));
         }
 
         if (typeof app.store.page == "function") {
@@ -132,15 +149,45 @@ watch(
     },
 );
 
+// app.store._ready gates the first router run (see the watcher above) and
+// whether the login page flashes before we know it - wait for both the
+// extensions script and the TEAMFORK_OPEN check so neither can race ahead
+// of the other.
+let extensionsLoaded = false;
+let teamforkOpenLoaded = false;
+function maybeReady() {
+    if (extensionsLoaded && teamforkOpenLoaded) {
+        app.store._ready = true;
+    }
+}
+
 // load extensions
 document.body.appendChild(t.script({
     type: "module", // allow top-level await
     src: app.pb.buildURL("/@extensions/extensions.js"),
     onload: () => {
-        app.store._ready = true;
+        extensionsLoaded = true;
+        maybeReady();
     },
     onerror: (err) => {
         console.warn("Failed to load extensions:", err);
-        app.store._ready = true;
+        extensionsLoaded = true;
+        maybeReady();
     },
 }));
+
+// check whether this instance allows guest project browsing (see
+// hooks/openProjects.go) - a plain unauthenticated GET, safe to run before
+// any auth state is known
+app.pb.send("/api/teamfork-open", { method: "GET" })
+    .then((res) => {
+        app.store.teamforkOpen = !!res?.enabled;
+        app.store.teamforkOpenRepos = !!res?.reposEnabled;
+    })
+    .catch((err) => {
+        console.warn("Failed to load TEAMFORK_OPEN status:", err);
+    })
+    .finally(() => {
+        teamforkOpenLoaded = true;
+        maybeReady();
+    });

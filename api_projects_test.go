@@ -120,6 +120,291 @@ func TestProjectView(t *testing.T) {
 	}
 }
 
+// TestProjectsOpenProjectsEnv exercises TEAMFORK_OPEN, which lets visitors
+// without an account list/view projects (see hooks/openProjects.go). Not
+// parallel: t.Setenv forbids it, and this test needs to control the env var
+// the hook reads at OnServe time.
+func TestProjectsOpenProjectsEnv(t *testing.T) {
+	t.Setenv("TEAMFORK_OPEN", "true")
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:           "guest list with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/projects/records",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"totalItems":2`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                    0,
+				"OnRecordsListRequest": 1,
+				"OnRecordEnrich":       2,
+			},
+		},
+		{
+			Name:           "guest view with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/projects/records/kbsa9ch7hwyx0ck",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"kbsa9ch7hwyx0ck"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// home is the landing page shown alongside the project list,
+			// not "nested project content" - also opened up so pageHome's
+			// title/intro aren't silently 403ing for a guest (see
+			// hooks/openProjects.go)
+			Name:           "guest can view home with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/home/records/1",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"1"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			Name:           "guest gets the enabled flag from GET /api/teamfork-open",
+			Method:         http.MethodGet,
+			URL:            "/api/teamfork-open",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"enabled":true`,
+				`"reposEnabled":false`,
+			},
+		},
+		{
+			// needed to resolve author names/avatars on discussions/
+			// comments for a guest - the require_auth migration's rule was
+			// only ever "must be logged in", not "must be your own
+			// profile" (see hooks/openProjects.go's authOnlyOpenCollections
+			// comment) - sensitive fields stay redacted by
+			// hooks/filterUserFields.go regardless
+			Name:           "guest can view a user profile with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/users/records/hfbbr4l156nrcrm",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"hfbbr4l156nrcrm"`,
+				`"username":"maintainer"`,
+			},
+			NotExpectedContent: []string{
+				`"verified"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// categories/discussions are plain-membership-gated (no
+			// specific permission flag beyond "is a project member") - a
+			// baseline Member can already see these on every project they
+			// belong to, so TEAMFORK_OPEN extends the same to guests
+			Name:           "guest can view a category with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/categories/records/h0qp8ctvedkh9x5",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"h0qp8ctvedkh9x5"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			Name:           "guest can view a discussion with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/discussions/records/kbsa9ch7hwyx0ck-4",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"kbsa9ch7hwyx0ck-4"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// repository content needs the specific readRepositories
+			// permission flag, which Member doesn't hold - stays gated for
+			// a guest even with TEAMFORK_OPEN enabled (spec §6.3)
+			Name:            "repository content stays gated for a guest even with TEAMFORK_OPEN enabled",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/repositories/records/dl5gidqxfdkqyhg",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+	}
+
+	for _, scenario := range scenarios {
+		scenario.Test(t)
+	}
+}
+
+// TestTeamforkOpenEndpointDisabled exercises GET /api/teamfork-open with the
+// setting left at its default (disabled) - a separate test (rather than a
+// third scenario above) since TestProjectsOpenProjectsEnv's t.Setenv applies
+// for that whole test's duration.
+func TestTeamforkOpenEndpointDisabled(t *testing.T) {
+	t.Parallel()
+
+	scenario := tests.ApiScenario{
+		Name:           "guest gets the disabled flag from GET /api/teamfork-open",
+		Method:         http.MethodGet,
+		URL:            "/api/teamfork-open",
+		TestAppFactory: setupTestApp,
+		ExpectedStatus: 200,
+		ExpectedContent: []string{
+			`"enabled":false`,
+			`"reposEnabled":false`,
+		},
+	}
+
+	scenario.Test(t)
+}
+
+// TestTeamforkOpenReposRequiresOpen exercises that TEAMFORK_OPEN_REPOS alone
+// (without TEAMFORK_OPEN) has no effect - repository content belongs to a
+// project, so it shouldn't be readable by a visitor who can't even see the
+// project exists (see hooks.teamforkOpenRepos).
+func TestTeamforkOpenReposRequiresOpen(t *testing.T) {
+	t.Setenv("TEAMFORK_OPEN_REPOS", "true")
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:           "reposEnabled stays false without TEAMFORK_OPEN",
+			Method:         http.MethodGet,
+			URL:            "/api/teamfork-open",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"enabled":false`,
+				`"reposEnabled":false`,
+			},
+		},
+		{
+			Name:            "repository content still gated for a guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/repositories/records/dl5gidqxfdkqyhg",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+	}
+
+	for _, scenario := range scenarios {
+		scenario.Test(t)
+	}
+}
+
+// TestTeamforkOpenReposEnv exercises TEAMFORK_OPEN_REPOS alongside
+// TEAMFORK_OPEN, which makes repository content (code, non-draft releases)
+// readable by anyone, on every project - see hooks/openProjects.go and
+// requireReadRepositoriesMiddleware in hooks/gitWebApis.go.
+func TestTeamforkOpenReposEnv(t *testing.T) {
+	t.Setenv("TEAMFORK_OPEN", "true")
+	t.Setenv("TEAMFORK_OPEN_REPOS", "true")
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:           "guest gets both flags enabled from GET /api/teamfork-open",
+			Method:         http.MethodGet,
+			URL:            "/api/teamfork-open",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"enabled":true`,
+				`"reposEnabled":true`,
+			},
+		},
+		{
+			Name:           "guest can view a repository record",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/repositories/records/dl5gidqxfdkqyhg",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"dl5gidqxfdkqyhg"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// the actual file-content API/transport has its own separate
+			// hardcoded auth check (requireReadRepositoriesMiddleware) -
+			// opening the collection rule alone wouldn't be enough
+			Name:           "guest can list refs via the git web API",
+			Method:         http.MethodGet,
+			URL:            "/api/git/project_a/a-repo1/refs",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"name":"refs/heads/master"`,
+			},
+			ExpectedEvents: map[string]int{"*": 0},
+		},
+		{
+			Name:           "guest can view a non-draft release",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/releases/records/atx2z6zdyt5pp0o",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"atx2z6zdyt5pp0o"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+		{
+			// drafts stay hidden regardless - unpublished content, not a
+			// permissions question (see releasesOpenRule)
+			Name:            "a draft release stays hidden from a guest",
+			Method:          http.MethodGet,
+			URL:             "/api/collections/releases/records/ydksb14bz6o16q5",
+			TestAppFactory:  setupTestApp,
+			ExpectedStatus:  404,
+			ExpectedContent: []string{`"data":{}`},
+			ExpectedEvents:  map[string]int{"*": 0},
+		},
+	}
+
+	for _, scenario := range scenarios {
+		scenario.Test(t)
+	}
+}
+
 func TestProjectCreate(t *testing.T) {
 	t.Parallel()
 
