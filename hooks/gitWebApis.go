@@ -64,6 +64,14 @@ func GitWebApis(app core.App) {
 // docs/features/project-roles-rbac.md §5 - repositories/channels/releases
 // are the one collection group gated by an explicit permission rather than
 // plain project membership).
+//
+// This is a separate, hardcoded check from the repositories/channels/
+// releases collections' own PocketBase rules (reconciled by
+// hooks/openProjects.go) - it gates the actual file content APIs (and the
+// git-clone-over-HTTP transport, hooks/gitOverHTTP.go) which don't go
+// through those rules at all, so TEAMFORK_OPEN_REPOS needs its own bypass
+// here too, or a flipped collection rule alone wouldn't make any content
+// actually readable.
 func requireReadRepositoriesMiddleware(allowFileTokenFallback bool) *hook.Handler[*core.RequestEvent] {
 	return &hook.Handler[*core.RequestEvent]{
 		Id: "requireReadRepositoriesMiddleware",
@@ -81,6 +89,10 @@ func requireReadRepositoriesMiddleware(allowFileTokenFallback bool) *hook.Handle
 			)
 			if err != nil {
 				return e.NotFoundError("Missing or invalid repository", err)
+			}
+
+			if teamforkOpenRepos() {
+				return e.Next()
 			}
 
 			authRecord := e.Auth
