@@ -1,5 +1,8 @@
 The MIT License (MIT)
-Copyright (c) 2026 - present, Gani Georgiev
+
+Copyright (c) 2026 - present, Gani Georgiev (BugStage base; [v0.2.3](https://ganigeorgiev.com/bugstage/bugstage/releases?expr=tag%3D%22v0.2.3%22))
+
+Copyright (c) 2026 - present, Chandler Trenholme (TeamFork fork)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software
 and associated documentation files (the "Software"), to deal in the Software without restriction,

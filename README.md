@@ -4,13 +4,14 @@ TeamFork [![GoDoc](https://godoc.org/github.com/TrenholmeC/teamfork?status.svg)]
 <!-- TODO: replace with TeamFork's own marketing/docs site, if any -->
 TeamFork is a simple Git web server and discussions board that allows teams to manage and share their projects with project-scoped roles.
 
-TeamFork is built with [PocketBase](https://ganigeorgiev.com/pocketbase) and [Shablon](https://ganigeorgiev.com/shablon) and it is distributed as a [single prebuilt executable](https://github.com/TrenholmeC/teamfork/releases).
+TeamFork is a fork of [BugStage](https://bugstage.dev) (by Gani Georgiev, the author of PocketBase and Shablon). It keeps BugStage's original Git hosting + discussions core, built with [PocketBase](https://ganigeorgiev.com/pocketbase) and [Shablon](https://ganigeorgiev.com/shablon), and is distributed the same way - as a [single prebuilt executable](https://github.com/TrenholmeC/teamfork/releases) - but diverges with its own features and roadmap, including project-scoped RBAC, two-way GitHub org/repo mirroring and release sync, and optional public/guest browsing.
 
 Alternatively you can also extend it with the PocketBase Go/JS hooks in order to attach custom behavior such as comments filtering, post processing, builds automation, etc.
 
 **NB! Note that TeamFork is still very experimental and many things may change or break! Please proceed with caution and understanding.**
 
 - [Local setup](#local-setup)
+- [Configuring with environment variables](#configuring-with-environment-variables)
 - [Common configuration options](#common-configuration-options)
 - [Going to production](#going-to-production)
 - [Updating](#updating)
@@ -35,6 +36,69 @@ Alternatively you can also extend it with the PocketBase Go/JS hooks in order to
 That's it! You can go to `http://127.0.0.1:8090` and log in from the button in the top-right corner to create your first TeamFork project. From there the interface should be intuitive enough to guide you further.
 
 You can configure system settings such as auto backups, uploaded files storage, SMTP mailer, OAuth2 auth, etc. from the PocketBase Dashboard. Below is short highlight for some common setup options, but you can always refer to the [PocketBase docs](https://pocketbase.io/docs/) for more details.
+
+
+## Configuring with environment variables
+
+Beyond the settings available from the PocketBase Dashboard, a handful of TeamFork-specific options are controlled exclusively through environment variables, read directly from the process environment on every request (nothing about them is persisted to the database). All of them are optional - TeamFork boots fine with none of them set.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `TEAMFORK_OPEN` | Let logged-out visitors browse all projects, discussions and user profiles with baseline Member-level read access. See [docs/features/teamfork-open.md](docs/features/teamfork-open.md). | unset (off) |
+| `TEAMFORK_OPEN_REPOS` | On top of `TEAMFORK_OPEN`, also let logged-out visitors read repository/channel/release content and `git clone` over HTTP. Has no effect unless `TEAMFORK_OPEN` is also set. | unset (off) |
+| `TEAMFORK_GITHUB_APP_ID` | GitHub App ID, used for org/repo mirroring and release sync. | unset |
+| `TEAMFORK_GITHUB_APP_PRIVATE_KEY` | GitHub App private key (PEM contents). | unset |
+| `TEAMFORK_GITHUB_INSTALLATION_ID` | GitHub App installation ID for the org being mirrored. | unset |
+| `TEAMFORK_SMART_HTTP_MAX_EXEC_TIME` | Max seconds a single Git Smart HTTP operation (clone/fetch) may run. | `150` |
+| `TEAMFORK_SMART_HTTP_MAX_WORKERS` | Max concurrent Git Smart HTTP operations. | `GOMAXPROCS - 1` |
+
+See [docs/features/github-org-repo-mirroring.md](docs/features/github-org-repo-mirroring.md) and [docs/features/github-release-sync.md](docs/features/github-release-sync.md) for what the three `TEAMFORK_GITHUB_*` variables unlock together.
+
+### System environment variables
+
+The simplest option - export the variables in your shell (or your process manager/systemd unit) before starting the executable:
+
+```sh
+export TEAMFORK_OPEN=true
+export TEAMFORK_OPEN_REPOS=true
+./teamfork serve
+```
+
+### `.env` file
+
+TeamFork itself doesn't read a `.env` file - there's no dotenv parsing built into the binary. The convention used in this repo is a small shell script that just `export`s the variables, which you `source` before launching TeamFork:
+
+```sh
+# .env (keep this out of version control - see .gitignore)
+export TEAMFORK_OPEN="true"
+export TEAMFORK_OPEN_REPOS="true"
+export TEAMFORK_GITHUB_APP_ID="123456"
+export TEAMFORK_GITHUB_APP_PRIVATE_KEY="$(cat /path/to/your-github-app-private-key.pem)"
+export TEAMFORK_GITHUB_INSTALLATION_ID="789012"
+```
+
+```sh
+source .env && ./teamfork serve
+```
+
+### Docker / Docker Compose
+
+The bundled [`Dockerfile`](Dockerfile) and [`docker-compose.yaml`](docker-compose.yaml) pass the same variables through to the container via bare `environment:` entries (no values baked into the image):
+
+```yaml
+environment:
+  - TEAMFORK_GITHUB_APP_ID
+  - TEAMFORK_GITHUB_APP_PRIVATE_KEY
+  - TEAMFORK_GITHUB_INSTALLATION_ID
+  - TEAMFORK_OPEN
+  - TEAMFORK_OPEN_REPOS
+```
+
+Since Compose reads those from whichever shell invokes it, `source`-ing the `.env` script above before running Compose works the same way it does for the plain binary:
+
+```sh
+source .env && docker compose up -d --build
+```
 
 
 ## Common configuration options
@@ -183,18 +247,13 @@ For more details about the available hooks and methods, please refer to [PocketB
 
 TeamFork is free and open source project published under the [MIT License](LICENSE.md).
 
-<!-- TODO: update this section for TeamFork's own contribution policy/scope - carried over from upstream BugStage as-is -->
-Please keep in mind that this is hobby and I work on it in my spare time. There are no plans to expand too much the project scope (at least not until PocketBase v1.0.0 is published), so feature requests may get rejected or left aside.
-
-Direct code contributions ala "PR" are discouraged and instead users can open a discussion and attach their proposed changes as inline code or git diff file (`git diff > changes.diff`).
-
+PRs can be opened by anyone on the github mirror of this project, if it's deemed high quality it may be merged into the main project.
 
 ## Security
 
 TeamFork is still very experimental and there are probably many issues that have been missed, including security related ones.
 
-<!-- TODO: replace with TeamFork's own private reporting channel (e.g. a GitHub Security Advisory or a real contact email) - carried over from upstream BugStage's contact info, which doesn't apply here -->
-If you discover a security vulnerability, please consider opening a private GitHub Security Advisory on this repository OR send an email to **(add a contact email here)**.
+If you discover a security vulnerability, please consider opening a private GitHub Security Advisory on this repository OR send an email to ``ctrenholme.peitech@proton.me``.
 
 Once the issue is confirmed and resolved, you'll be credited in the fix release notes.
 
