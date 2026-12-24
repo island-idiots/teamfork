@@ -120,6 +120,51 @@ func TestProjectView(t *testing.T) {
 	}
 }
 
+// TestProjectsOpenProjectsEnv exercises TEAMFORK_OPEN, which lets visitors
+// without an account list/view projects (see hooks/openProjects.go). Not
+// parallel: t.Setenv forbids it, and this test needs to control the env var
+// the hook reads at OnServe time.
+func TestProjectsOpenProjectsEnv(t *testing.T) {
+	t.Setenv("TEAMFORK_OPEN", "true")
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:           "guest list with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/projects/records",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"totalItems":2`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                    0,
+				"OnRecordsListRequest": 1,
+				"OnRecordEnrich":       2,
+			},
+		},
+		{
+			Name:           "guest view with TEAMFORK_OPEN enabled",
+			Method:         http.MethodGet,
+			URL:            "/api/collections/projects/records/kbsa9ch7hwyx0ck",
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"id":"kbsa9ch7hwyx0ck"`,
+			},
+			ExpectedEvents: map[string]int{
+				"*":                   0,
+				"OnRecordViewRequest": 1,
+				"OnRecordEnrich":      1,
+			},
+		},
+	}
+
+	for _, scenario := range scenarios {
+		scenario.Test(t)
+	}
+}
+
 func TestProjectCreate(t *testing.T) {
 	t.Parallel()
 
