@@ -106,9 +106,14 @@ func upgradeToTwoWay(app core.App, repo *core.Record) error {
 		return err
 	}
 
+	tagIter, err := gitRepo.Tags()
+	if err != nil {
+		return err
+	}
+
 	var errs []error
-	iterErr := branchIter.ForEach(func(ref *plumbing.Reference) error {
-		row, err := getOrCreateMirrorBranchRow(app, repo.Id, ref.Name().Short())
+	seedRow := func(kind string, ref *plumbing.Reference) error {
+		row, err := getOrCreateMirrorBranchRow(app, repo.Id, kind, ref.Name().Short())
 		if err != nil {
 			errs = append(errs, err)
 			return nil
@@ -123,8 +128,16 @@ func upgradeToTwoWay(app core.App, repo *core.Record) error {
 		}
 
 		return nil
-	})
-	if iterErr != nil {
+	}
+
+	if iterErr := branchIter.ForEach(func(ref *plumbing.Reference) error {
+		return seedRow("branch", ref)
+	}); iterErr != nil {
+		errs = append(errs, iterErr)
+	}
+	if iterErr := tagIter.ForEach(func(ref *plumbing.Reference) error {
+		return seedRow("tag", ref)
+	}); iterErr != nil {
 		errs = append(errs, iterErr)
 	}
 	if len(errs) > 0 {
@@ -171,14 +184,18 @@ func downgradeToOneWay(app core.App, repo *core.Record) error {
 }
 
 // getOrCreateMirrorBranchRow returns the existing githubMirrorBranches row
-// for (repoId, branchName), creating an empty one (lastSyncedSha: "",
+// for (repoId, kind, name), creating an empty one (lastSyncedSha: "",
 // status: synced) if it doesn't exist yet - e.g. a brand-new local branch
-// pushed for the first time on an already-twoWay repo.
-func getOrCreateMirrorBranchRow(app core.App, repoId, branchName string) (*core.Record, error) {
+// or tag pushed for the first time on an already-twoWay repo. kind is
+// "branch" or "tag" (see docs/features/github-release-sync.md §6.1's
+// migration, which widened this collection's unique index to
+// (repository, kind, name) so a branch and tag sharing a name can't
+// collide).
+func getOrCreateMirrorBranchRow(app core.App, repoId, kind, name string) (*core.Record, error) {
 	row, err := app.FindFirstRecordByFilter(
 		"githubMirrorBranches",
-		"repository = {:repo} && name = {:name}",
-		dbx.Params{"repo": repoId, "name": branchName},
+		"repository = {:repo} && kind = {:kind} && name = {:name}",
+		dbx.Params{"repo": repoId, "kind": kind, "name": name},
 	)
 	if err == nil {
 		return row, nil
@@ -194,7 +211,8 @@ func getOrCreateMirrorBranchRow(app core.App, repoId, branchName string) (*core.
 
 	row = core.NewRecord(collection)
 	row.Set("repository", repoId)
-	row.Set("name", branchName)
+	row.Set("kind", kind)
+	row.Set("name", name)
 	row.Set("status", "synced")
 
 	if err := app.Save(row); err != nil {
@@ -248,9 +266,20 @@ func pushAllBranchesToGithub(app core.App, repo *core.Record) error {
 		return err
 	}
 
-	var branches []*plumbing.Reference
+	var refs []*plumbing.Reference
 	if err := branchIter.ForEach(func(ref *plumbing.Reference) error {
-		branches = append(branches, ref)
+		refs = append(refs, ref)
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	tagIter, err := gitRepo.Tags()
+	if err != nil {
+		return err
+	}
+	if err := tagIter.ForEach(func(ref *plumbing.Reference) error {
+		refs = append(refs, ref)
 		return nil
 	}); err != nil {
 		return err
@@ -258,8 +287,8 @@ func pushAllBranchesToGithub(app core.App, repo *core.Record) error {
 
 	var failures []error
 	sawConflict := false
-	for _, ref := range branches {
-		conflicted, err := pushOneBranchToGithub(ctx, app, repo, gitRepo, token, fullName, ref)
+	for _, ref := range refs {
+		conflicted, err := pushOneRefToGithub(ctx, app, repo, gitRepo, token, fullName, ref)
 		if err != nil {
 			failures = append(failures, err)
 		}
@@ -286,12 +315,16 @@ func pushAllBranchesToGithub(app core.App, repo *core.Record) error {
 	return cause
 }
 
-// pushOneBranchToGithub pushes a single branch, fast-forward only
+// pushOneRefToGithub pushes a single branch or tag, fast-forward only
 // (Force: false - a non-fast-forward is rejected by construction rather
 // than by an extra check beforehand). Returns conflicted=true when the
-// rejection was specifically non-fast-forward (i.e. GitHub has commits
-// this branch doesn't have), as opposed to any other failure.
-func pushOneBranchToGithub(
+// rejection was specifically non-fast-forward on a *branch* (i.e. GitHub
+// has commits this branch doesn't have) - a tag push failure is never
+// treated as a conflict (see docs/features/github-release-sync.md §7.2,
+// §13: tags are conventionally immutable, so there's no divergence to
+// detect/alert on the way there is for a branch with two independent
+// authors).
+func pushOneRefToGithub(
 	ctx context.Context,
 	app core.App,
 	repo *core.Record,
@@ -299,10 +332,18 @@ func pushOneBranchToGithub(
 	token, fullName string,
 	ref *plumbing.Reference,
 ) (conflicted bool, err error) {
-	branchName := ref.Name().Short()
+	isTag := ref.Name().IsTag()
+	kind := "branch"
+	refPrefix := "refs/heads/"
+	if isTag {
+		kind = "tag"
+		refPrefix = "refs/tags/"
+	}
+
+	name := ref.Name().Short()
 	tip := ref.Hash().String()
 
-	row, err := getOrCreateMirrorBranchRow(app, repo.Id, branchName)
+	row, err := getOrCreateMirrorBranchRow(app, repo.Id, kind, name)
 	if err != nil {
 		return false, err
 	}
@@ -319,7 +360,7 @@ func pushOneBranchToGithub(
 		return false, err
 	}
 
-	refSpec := config.RefSpec(fmt.Sprintf("refs/heads/%s:refs/heads/%s", branchName, branchName))
+	refSpec := config.RefSpec(fmt.Sprintf("%s%s:%s%s", refPrefix, name, refPrefix, name))
 
 	pushErr := remote.PushContext(ctx, &git.PushOptions{
 		RemoteName: "anonymous", // must match the anonymous remote's Name above, or Push rejects it outright
@@ -336,16 +377,16 @@ func pushOneBranchToGithub(
 		return false, app.Save(row)
 	}
 
-	if !isNonFastForwardError(pushErr) {
+	if isTag || !isNonFastForwardError(pushErr) {
 		row.Set("lastSyncError", pushErr.Error())
 		if err := app.Save(row); err != nil {
 			return false, err
 		}
-		return false, fmt.Errorf("failed to push branch %q: %w", branchName, pushErr)
+		return false, fmt.Errorf("failed to push %s %q: %w", kind, name, pushErr)
 	}
 
-	// non-fast-forward: GitHub has commits this branch doesn't have -
-	// divergence, never auto-merged/force-pushed (spec §5)
+	// non-fast-forward on a branch: GitHub has commits this branch doesn't
+	// have - divergence, never auto-merged/force-pushed (spec §5)
 	wasAlreadyConflict := row.GetString("status") == "conflict"
 
 	row.Set("status", "conflict")
@@ -355,17 +396,17 @@ func pushOneBranchToGithub(
 	}
 
 	if !wasAlreadyConflict {
-		if err := alertMaintainersOfBranchConflict(app, repo, branchName, pushErr); err != nil {
+		if err := alertMaintainersOfBranchConflict(app, repo, name, pushErr); err != nil {
 			app.Logger().Warn(
 				"Failed to raise branch-conflict alert",
 				"repository", repo.Id,
-				"branch", branchName,
+				"branch", name,
 				"error", err,
 			)
 		}
 	}
 
-	return true, fmt.Errorf("branch %q diverged from GitHub: %w", branchName, pushErr)
+	return true, fmt.Errorf("branch %q diverged from GitHub: %w", name, pushErr)
 }
 
 // isNonFastForwardError reports whether err came from GitHub/go-git
@@ -418,7 +459,11 @@ func alertMaintainersOfBranchConflict(app core.App, repo *core.Record, branchNam
 // refs/heads/* branches, so a two-way repo's local branches are never
 // force-overwritten by an inbound fetch the way a one-way import's are -
 // see reconcileTwoWayBranch for how the two namespaces get reconciled per
-// branch (spec §7.3).
+// branch (spec §7.3). Tags, by contrast, are force-fetched straight onto
+// the live refs/tags/* the same way a one-way repo's branches are - tags
+// are conventionally immutable once pushed, so there's no divergence to
+// reconcile the way there is for a branch (see
+// docs/features/github-release-sync.md §7.2, §13).
 func fetchGithubBranchesIntoRemoteTrackingNamespace(ctx context.Context, gitRepo *git.Repository, token, fullName string) error {
 	remote, err := gitRepo.CreateRemoteAnonymous(&config.RemoteConfig{
 		Name: "anonymous",
@@ -428,10 +473,13 @@ func fetchGithubBranchesIntoRemoteTrackingNamespace(ctx context.Context, gitRepo
 		return err
 	}
 
-	refSpec := config.RefSpec("+refs/heads/*:refs/remotes/github/*")
+	refSpecs := []config.RefSpec{
+		"+refs/heads/*:refs/remotes/github/*",
+		"+refs/tags/*:refs/tags/*",
+	}
 
 	err = remote.FetchContext(ctx, &git.FetchOptions{
-		RefSpecs: []config.RefSpec{refSpec},
+		RefSpecs: refSpecs,
 		Force:    true,
 		Prune:    true,
 	})
@@ -440,6 +488,49 @@ func fetchGithubBranchesIntoRemoteTrackingNamespace(ctx context.Context, gitRepo
 	}
 
 	return nil
+}
+
+// recordSyncedTags upserts a githubMirrorBranches row (kind: "tag") for
+// every local tag, reflecting its current tip as already in sync. Unlike
+// branches, there's no reconciliation step for tags (see
+// fetchGithubBranchesIntoRemoteTrackingNamespace) - this just keeps the
+// bookkeeping rows outbound push relies on (pushOneRefToGithub) up to
+// date after an inbound fetch brought in a new/updated tag.
+func recordSyncedTags(app core.App, gitRepo *git.Repository, repo *core.Record) error {
+	tagIter, err := gitRepo.Tags()
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+	iterErr := tagIter.ForEach(func(ref *plumbing.Reference) error {
+		name := ref.Name().Short()
+		tip := ref.Hash().String()
+
+		row, err := getOrCreateMirrorBranchRow(app, repo.Id, "tag", name)
+		if err != nil {
+			errs = append(errs, err)
+			return nil
+		}
+
+		if row.GetString("lastSyncedSha") == tip && row.GetString("status") == "synced" {
+			return nil
+		}
+
+		row.Set("lastSyncedSha", tip)
+		row.Set("status", "synced")
+		row.Set("lastSyncError", "")
+		if err := app.Save(row); err != nil {
+			errs = append(errs, err)
+		}
+
+		return nil
+	})
+	if iterErr != nil {
+		errs = append(errs, iterErr)
+	}
+
+	return errors.Join(errs...)
 }
 
 // syncTwoWayRepositoryContent is the twoWay counterpart of
@@ -467,9 +558,13 @@ func syncTwoWayRepositoryContent(app core.App, repo *core.Record, token string) 
 		return recordSyncFailure(app, repo.Id, fmt.Errorf("fetch failed: %w", err))
 	}
 
+	if err := recordSyncedTags(app, gitRepo, repo); err != nil {
+		return recordSyncFailure(app, repo.Id, fmt.Errorf("tag bookkeeping failed: %w", err))
+	}
+
 	rows, err := app.FindRecordsByFilter(
 		"githubMirrorBranches",
-		"repository = {:repo}",
+		"repository = {:repo} && kind = 'branch'",
 		"",
 		0,
 		0,

@@ -364,6 +364,34 @@ export function releasesList(propsArg) {
                             );
                         },
                         () => {
+                            if (!release.githubReleaseId) {
+                                return;
+                            }
+
+                            const statusColor = {
+                                synced:   "success",
+                                failed:   "warning",
+                                conflict: "danger",
+                            }[release.githubSyncStatus] || "";
+
+                            return t.a(
+                                {
+                                    href: () => `https://github.com/${props.repository.githubFullName}/releases/tag/${encodeURIComponent(release.tag)}`,
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    className: "meta-item github-release-sync",
+                                    ariaLabel: app.attrs.tooltip(
+                                        () => release.githubSyncError || `Synced with GitHub (${release.githubSyncStatus})`,
+                                    ),
+                                },
+                                t.span(
+                                    { className: () => `label sm ${statusColor}` },
+                                    t.i({ className: "ri-github-fill", ariaHidden: true }),
+                                    t.span({ className: "txt" }, () => release.githubSyncStatus || "github"),
+                                ),
+                            );
+                        },
+                        () => {
                             // no expand loaded
                             if (!release.expand?.channel || release.expand.channel.name == "default") {
                                 return;
