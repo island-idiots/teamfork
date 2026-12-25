@@ -8,8 +8,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
 	"ganigeorgiev.com/pocketbase/pocketbase/plugins/migratecmd"
-	// "ganigeorgiev.com/pocketbase/pocketbase/plugins/update" - see the
-	// disabled self-update registration below
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/update"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/osutils"
 
 	"github.com/TrenholmeC/teamfork"
@@ -91,20 +90,16 @@ func main() {
 	}
 	migratecmd.MustRegister(app, app.RootCmd, migrateConfig)
 
-	// self-update command disabled as part of the BugStage -> TeamFork
-	// rebrand: it pointed at ganigeorgiev.com's own BugStage-hosted
-	// releases for the upstream "bugstage" project specifically (the
-	// update plugin expects a BugStage/PocketBase-shaped releases API, not
-	// GitHub's release format, so this can't just be repointed at
-	// github.com/TrenholmeC/teamfork without a release host of our own).
-	// Re-enable once TeamFork has an equivalent release host to point at.
-	//
-	// update.MustRegister(app, app.RootCmd, update.Config{
-	// 	BaseURL:    "https://ganigeorgiev.com",
-	// 	Project:    "bugstage",
-	// 	Repository: "bugstage",
-	// 	Channel:    "default",
-	// })
+	// self-update command, pointed at TeamFork's own release host (a
+	// TeamFork instance self-hosting its own releases under the
+	// teamfork/teamfork project+repository) rather than upstream
+	// BugStage's ganigeorgiev.com host - see base/main.go's git history
+	// for why this was disabled during the BugStage -> TeamFork rebrand.
+	update.MustRegister(app, app.RootCmd, update.Config{
+		BaseURL:    "https://openfork.ctrenholme.dev",
+		Project:    "teamfork",
+		Repository: "teamfork",
+	})
 
 	// bind the custom ssh addr
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {

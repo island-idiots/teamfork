@@ -169,7 +169,7 @@ If you are building Go modules, note that they are supported out of the box via 
 
 ## Updating
 
-The self-update command (`./teamfork update`) is currently disabled for this fork - it pointed at the upstream BugStage project's own release host, which doesn't serve TeamFork releases (see `base/main.go`). Until TeamFork has an equivalent release host, update by downloading the latest release manually from the [Releases page](https://github.com/TrenholmeC/teamfork/releases).
+Run `./teamfork update` to automatically replace the current executable with the latest release. It checks TeamFork's own release host (a TeamFork instance self-hosting its own releases, configured in `base/main.go`) rather than GitHub directly, since the underlying update mechanism expects a PocketBase/TeamFork-shaped releases API rather than GitHub's release format. You can also always update manually by downloading the latest release from the [Releases page](https://github.com/TrenholmeC/teamfork/releases).
 
 
 ## Extending
