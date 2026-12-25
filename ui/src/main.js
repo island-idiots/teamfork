@@ -155,8 +155,9 @@ watch(
 // of the other.
 let extensionsLoaded = false;
 let teamforkOpenLoaded = false;
+let teamforkOpenRegistrationLoaded = false;
 function maybeReady() {
-    if (extensionsLoaded && teamforkOpenLoaded) {
+    if (extensionsLoaded && teamforkOpenLoaded && teamforkOpenRegistrationLoaded) {
         app.store._ready = true;
     }
 }
@@ -189,5 +190,20 @@ app.pb.send("/api/teamfork-open", { method: "GET" })
     })
     .finally(() => {
         teamforkOpenLoaded = true;
+        maybeReady();
+    });
+
+// check whether this instance allows self-service registration (see
+// hooks/openRegistration.go) - a plain unauthenticated GET, safe to run
+// before any auth state is known
+app.pb.send("/api/teamfork-open-registration", { method: "GET" })
+    .then((res) => {
+        app.store.teamforkOpenRegistration = !!res?.enabled;
+    })
+    .catch((err) => {
+        console.warn("Failed to load TEAMFORK_OPEN_REGISTRATION status:", err);
+    })
+    .finally(() => {
+        teamforkOpenRegistrationLoaded = true;
         maybeReady();
     });

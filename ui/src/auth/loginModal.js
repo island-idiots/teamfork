@@ -166,9 +166,18 @@ export function loginFormBody(modalData) {
         () => {
             const sections = [];
 
-            // "Register" separator
-            if (modalData.tabs.length) {
+            // registration is closed by default (TEAMFORK_OPEN_REGISTRATION) -
+            // the "Register" link is just UX, the users collection's createRule
+            // is the actual enforcement (see hooks/openRegistration.go)
+            const canRegister = modalData.tabs.length && app.store.teamforkOpenRegistration;
+            const hasOAuth2 = modalData.authMethods.oauth2?.enabled;
+
+            // "Register"/OAuth2 separator
+            if (canRegister || hasOAuth2) {
                 sections.push(t.hr());
+            }
+
+            if (canRegister) {
                 sections.push(t.div(
                     {
                         hidden: () => !!app.store.mfa?.id,
@@ -184,12 +193,12 @@ export function loginFormBody(modalData) {
                         },
                     }),
                     " if you don't have an account yet",
-                    () => modalData.authMethods.oauth2?.enabled ? " or authenticate with:" : ".",
+                    hasOAuth2 ? " or authenticate with:" : ".",
                 ));
             }
 
             // OAuth2 auth
-            if (modalData.authMethods.oauth2?.enabled) {
+            if (hasOAuth2) {
                 sections.push(externalAuthBar(modalData.authMethods.oauth2.providers, {
                     onbeforeauth: () => {
                         if (modalData.isAuthenticating) {

@@ -217,8 +217,45 @@ func TestUserView(t *testing.T) {
 	}
 }
 
+// registration is closed by default (TEAMFORK_OPEN_REGISTRATION, see
+// hooks/openRegistration.go) - unlike the other TEAMFORK_OPEN* settings,
+// this one changes the behavior PocketBase ships with out of the box
+// (createRule open to anyone), so it's covered by a dedicated test rather
+// than a scenario here.
 func TestUserCreate(t *testing.T) {
 	t.Parallel()
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:   "registration is closed by default",
+			Method: http.MethodPost,
+			URL:    "/api/collections/users/records",
+			Body: strings.NewReader(`{
+                "name":            "test_new",
+                "email":           "test_new@example.com",
+                "password":        "1234567890",
+                "passwordConfirm": "1234567890"
+            }`),
+			TestAppFactory: setupTestApp,
+			ExpectedStatus: 403,
+			ExpectedContent: []string{
+				`"data":{}`,
+			},
+			ExpectedEvents: map[string]int{
+				"*": 0,
+			},
+		},
+	}
+
+	for _, scenario := range scenarios {
+		scenario.Test(t)
+	}
+}
+
+// TestUserCreateOpenRegistrationEnv exercises registration with
+// TEAMFORK_OPEN_REGISTRATION enabled - not parallel since t.Setenv forbids it.
+func TestUserCreateOpenRegistrationEnv(t *testing.T) {
+	t.Setenv("TEAMFORK_OPEN_REGISTRATION", "true")
 
 	scenarios := []tests.ApiScenario{
 		{
@@ -271,6 +308,23 @@ func TestUserCreate(t *testing.T) {
 	for _, scenario := range scenarios {
 		scenario.Test(t)
 	}
+}
+
+func TestTeamforkOpenRegistrationEndpoint(t *testing.T) {
+	t.Parallel()
+
+	scenario := tests.ApiScenario{
+		Name:           "guest gets the disabled-by-default flag from GET /api/teamfork-open-registration",
+		Method:         http.MethodGet,
+		URL:            "/api/teamfork-open-registration",
+		TestAppFactory: setupTestApp,
+		ExpectedStatus: 200,
+		ExpectedContent: []string{
+			`"enabled":false`,
+		},
+	}
+
+	scenario.Test(t)
 }
 
 func TestUserUpdate(t *testing.T) {

@@ -23,6 +23,12 @@ window.app.store = store({
     // itself doesn't hold readRepositories either)
     teamforkOpenRepos: false,
 
+    // whether this instance has TEAMFORK_OPEN_REGISTRATION enabled (GET
+    // /api/teamfork-open-registration, loaded once at boot - see main.js) -
+    // unlike teamforkOpen/teamforkOpenRepos, this is closed by default:
+    // self-service "Register" is hidden unless explicitly opted into
+    teamforkOpenRegistration: false,
+
     // the current authenticated user
     user: null,
 
