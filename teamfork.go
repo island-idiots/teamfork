@@ -70,6 +70,7 @@ func bindAppHooks(app core.App) {
 	hooks.SingleHomepage(app)
 	hooks.ProjectRoles(app)
 	hooks.OpenProjects(app)
+	hooks.OpenRegistration(app)
 	hooks.NormalizeBlobReferences(app)
 	hooks.AnonymizeDeletedUser(app)
 	hooks.AutoincrementDiscussionId(app)

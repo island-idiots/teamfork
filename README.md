@@ -46,6 +46,7 @@ Beyond the settings available from the PocketBase Dashboard, a handful of TeamFo
 |---|---|---|
 | `TEAMFORK_OPEN` | Let logged-out visitors browse all projects, discussions and user profiles with baseline Member-level read access. See [docs/features/teamfork-open.md](docs/features/teamfork-open.md). | unset (off) |
 | `TEAMFORK_OPEN_REPOS` | On top of `TEAMFORK_OPEN`, also let logged-out visitors read repository/channel/release content and `git clone` over HTTP. Has no effect unless `TEAMFORK_OPEN` is also set. | unset (off) |
+| `TEAMFORK_OPEN_REGISTRATION` | Allow self-service account registration (the "Register" button, and first-time OAuth2 sign-up). Unlike the two settings above, this one defaults **closed** - it overrides PocketBase's own out-of-the-box default of open registration. See [docs/features/teamfork-open-registration.md](docs/features/teamfork-open-registration.md). | unset (off = closed) |
 | `TEAMFORK_GITHUB_APP_ID` | GitHub App ID, used for org/repo mirroring and release sync. | unset |
 | `TEAMFORK_GITHUB_APP_PRIVATE_KEY` | GitHub App private key (PEM contents). | unset |
 | `TEAMFORK_GITHUB_INSTALLATION_ID` | GitHub App installation ID for the org being mirrored. | unset |
